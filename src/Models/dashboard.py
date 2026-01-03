@@ -1,0 +1,84 @@
+from PyQt5.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFrame, QTabWidget
+
+# IMPORTS ABSOLUS pour lancer Main.py directement
+from Models.parametre_entreprise import ParametreEntreprise
+from Models.pdf_1 import ImportMaritimeForm
+
+class Dashboard(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("FETRA – Dashboard")
+        self.showMaximized()
+
+        # HEADER
+        self.header = QFrame()
+        self.header.setFixedHeight(45)
+        self.header.setStyleSheet("""
+            QFrame { background-color: #111827; }
+            QPushButton { color: white; background: none; border: none; font-size: 18px; padding: 0 15px; }
+            QPushButton:hover { background-color: #1f2937; }
+        """)
+        self.btn_toggle = QPushButton("☰")
+        self.btn_toggle.clicked.connect(self.toggle_sidebar)
+        header_layout = QHBoxLayout(self.header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.addWidget(self.btn_toggle)
+        header_layout.addStretch()
+
+        # SIDEBAR
+        self.sidebar = QFrame()
+        self.sidebar.setFixedWidth(240)
+        self.sidebar.setStyleSheet("""
+            QFrame { background-color: #1f2937; }
+            QPushButton { color: white; background: none; border: none; padding: 14px; text-align: left; }
+            QPushButton:hover { background-color: #374151; }
+        """)
+        self.btn_import = QPushButton("📦 Import Maritime")
+        self.btn_param = QPushButton("⚙ Paramètres Entreprise")
+        self.btn_quit = QPushButton("❌ Quitter")
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.addWidget(self.btn_import)
+        sidebar_layout.addWidget(self.btn_param)
+        sidebar_layout.addStretch()
+        sidebar_layout.addWidget(self.btn_quit)
+
+        # CONTENT
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.tabCloseRequested.connect(self.tabs.removeTab)
+
+        # CONNEXIONS
+        self.btn_import.clicked.connect(self.open_import_tab)
+        self.btn_param.clicked.connect(self.open_param_tab)
+        self.btn_quit.clicked.connect(self.close)
+
+        # LAYOUT CENTRAL
+        body_layout = QHBoxLayout()
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(self.sidebar)
+        body_layout.addWidget(self.tabs)
+
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.addWidget(self.header)
+        main_layout.addLayout(body_layout)
+
+        self.sidebar_visible = True
+
+    def toggle_sidebar(self):
+        self.sidebar_visible = not self.sidebar_visible
+        self.sidebar.setVisible(self.sidebar_visible)
+
+    def open_import_tab(self):
+        self.open_tab(ImportMaritimeForm(), "Import Maritime")
+
+    def open_param_tab(self):
+        self.open_tab(ParametreEntreprise(), "Paramètres Entreprise")
+
+    def open_tab(self, widget, title):
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == title:
+                self.tabs.setCurrentIndex(i)
+                return
+        index = self.tabs.addTab(widget, title)
+        self.tabs.setCurrentIndex(index)

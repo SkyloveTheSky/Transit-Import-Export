@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Env virtuel
+env/
+
+# PDF générés
+src/Models/pdfs/
+
+# Config locaux
+src/database/fetra.db
+src/database/db_config.txt
+
+# IDE
+.vscode/
+.idea/
