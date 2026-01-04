@@ -3,6 +3,8 @@ from PyQt5.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFra
 # IMPORTS ABSOLUS pour lancer Main.py directement
 from Models.parametre_entreprise import ParametreEntreprise
 from Models.pdf_1 import ImportMaritimeForm
+from Models.add_fournisseur import Fournisseur
+from Models.Add_client import Client
 
 class Dashboard(QWidget):
     def __init__(self):
@@ -33,12 +35,16 @@ class Dashboard(QWidget):
             QPushButton { color: white; background: none; border: none; padding: 14px; text-align: left; }
             QPushButton:hover { background-color: #374151; }
         """)
-        self.btn_import = QPushButton("📦 Import Maritime")
+        self.btn_import = QPushButton("📦 Traitement de dossier")
         self.btn_param = QPushButton("⚙ Paramètres Entreprise")
+        self.btn_frns = QPushButton("👥 Fournisseurs")
+        self.btn_clients = QPushButton("👥 CLients")
         self.btn_quit = QPushButton("❌ Quitter")
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.addWidget(self.btn_import)
         sidebar_layout.addWidget(self.btn_param)
+        sidebar_layout.addWidget(self.btn_clients)
+        sidebar_layout.addWidget(self.btn_frns)
         sidebar_layout.addStretch()
         sidebar_layout.addWidget(self.btn_quit)
 
@@ -50,6 +56,8 @@ class Dashboard(QWidget):
         # CONNEXIONS
         self.btn_import.clicked.connect(self.open_import_tab)
         self.btn_param.clicked.connect(self.open_param_tab)
+        self.btn_clients.clicked.connect(self.open_clients_tab)
+        self.btn_frns.clicked.connect(self.open_frns_tab)
         self.btn_quit.clicked.connect(self.close)
 
         # LAYOUT CENTRAL
@@ -70,7 +78,13 @@ class Dashboard(QWidget):
         self.sidebar.setVisible(self.sidebar_visible)
 
     def open_import_tab(self):
-        self.open_tab(ImportMaritimeForm(), "Import Maritime")
+        self.open_tab(ImportMaritimeForm(), "Traitement dossier")
+
+    def open_frns_tab(self):
+        self.open_tab(Fournisseur(), "Fournisseur")
+
+    def open_clients_tab(self):
+        self.open_tab(Client(), "Clients")
 
     def open_param_tab(self):
         self.open_tab(ParametreEntreprise(), "Paramètres Entreprise")

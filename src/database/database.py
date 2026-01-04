@@ -1,38 +1,41 @@
 import sqlite3
 import os
+from typing import Optional
 from PyQt5.QtWidgets import QMessageBox
 
-DATABASE_FOLDER = os.path.join(os.path.dirname(__file__))
-DB_PATH = os.path.join(DATABASE_FOLDER, "fetra.db")
-CONFIG_PATH = os.path.join(DATABASE_FOLDER, "db_config.txt")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetra.db")
 
-def get_connection(parent=None):
-    """Retourne une connexion SQLite et crée la DB si nécessaire"""
+def get_connection(parent=None) -> Optional[sqlite3.Connection]:
     try:
-        os.makedirs(DATABASE_FOLDER, exist_ok=True)
         conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS parametre_entreprise (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nom TEXT NOT NULL,
-                adresse TEXT,
-                telephone TEXT,
-                commune TEXT,
-                region TEXT,
-                responsable TEXT,
-                nif_stat TEXT
-            )
-        """)
-        conn.commit()
-        conn.close()
-
-        # Sauvegarder chemin DB
-        with open(CONFIG_PATH, "w") as f:
-            f.write(DB_PATH)
-
-        return sqlite3.connect(DB_PATH)
-    except Exception as e:
+        conn.row_factory = sqlite3.Row
+        ensure_tables(conn)
+        return conn
+    except sqlite3.Error as e:
         if parent:
-            QMessageBox.critical(parent, "Erreur DB", f"Impossible d'accéder à la DB :\n{e}")
+            QMessageBox.critical(parent, "Erreur base de données", str(e))
+        else:
+            print("DB Error:", e)
         return None
+
+def ensure_tables(conn: sqlite3.Connection):
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS fournisseur (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nom TEXT UNIQUE NOT NULL,
+            adresse TEXT
+        )
+    """)
+    conn.commit()
+
+def ensure_tables(conn: sqlite3.Connection):
+    cursor = conn.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS client (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nom TEXT UNIQUE NOT NULL,
+            adresse TEXT
+        )
+    """)
+    conn.commit()
