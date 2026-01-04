@@ -5,7 +5,7 @@ from Models.parametre_entreprise import ParametreEntreprise
 from Models.pdf_1 import ImportMaritimeForm
 from Models.add_fournisseur import Fournisseur
 from Models.Add_client import Client
-
+from Models.Add_transitaire import Transitaire
 class Dashboard(QWidget):
     def __init__(self):
         super().__init__()
@@ -38,12 +38,14 @@ class Dashboard(QWidget):
         self.btn_import = QPushButton("📦 Traitement de dossier")
         self.btn_param = QPushButton("⚙ Paramètres Entreprise")
         self.btn_frns = QPushButton("👥 Fournisseurs")
-        self.btn_clients = QPushButton("👥 CLients")
+        self.btn_clients = QPushButton("👥 Clients")
+        self.btn_transitaire = QPushButton("👥 Transitaires")
         self.btn_quit = QPushButton("❌ Quitter")
         sidebar_layout = QVBoxLayout(self.sidebar)
         sidebar_layout.addWidget(self.btn_import)
         sidebar_layout.addWidget(self.btn_param)
         sidebar_layout.addWidget(self.btn_clients)
+        sidebar_layout.addWidget(self.btn_transitaire)
         sidebar_layout.addWidget(self.btn_frns)
         sidebar_layout.addStretch()
         sidebar_layout.addWidget(self.btn_quit)
@@ -57,6 +59,7 @@ class Dashboard(QWidget):
         self.btn_import.clicked.connect(self.open_import_tab)
         self.btn_param.clicked.connect(self.open_param_tab)
         self.btn_clients.clicked.connect(self.open_clients_tab)
+        self.btn_transitaire.clicked.connect(self.open_transitaire_tab)
         self.btn_frns.clicked.connect(self.open_frns_tab)
         self.btn_quit.clicked.connect(self.close)
 
@@ -85,6 +88,9 @@ class Dashboard(QWidget):
 
     def open_clients_tab(self):
         self.open_tab(Client(), "Clients")
+
+    def open_transitaire_tab(self):
+        self.open_tab(Transitaire(), "Transitaires")
 
     def open_param_tab(self):
         self.open_tab(ParametreEntreprise(), "Paramètres Entreprise")

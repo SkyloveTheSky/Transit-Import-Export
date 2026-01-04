@@ -19,6 +19,10 @@ def get_connection(parent=None) -> Optional[sqlite3.Connection]:
         return None
 
 def ensure_tables(conn: sqlite3.Connection):
+    """
+    Crée toutes les tables nécessaires si elles n'existent pas.
+    Regroupe les définitions pour éviter les réécritures accidentelles.
+    """
     cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS fournisseur (
@@ -27,15 +31,20 @@ def ensure_tables(conn: sqlite3.Connection):
             adresse TEXT
         )
     """)
-    conn.commit()
-
-def ensure_tables(conn: sqlite3.Connection):
-    cursor = conn.cursor()
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS client (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nom TEXT UNIQUE NOT NULL,
             adresse TEXT
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS transitaire (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nom TEXT UNIQUE NOT NULL,
+            adresse TEXT,
+            nif TEXT,
+            stat TEXT
         )
     """)
     conn.commit()

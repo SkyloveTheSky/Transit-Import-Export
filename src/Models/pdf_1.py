@@ -1,9 +1,11 @@
 # pdf.py
 from PyQt5.QtWidgets import (
     QWidget, QLabel, QLineEdit, QTextEdit,
-    QPushButton, QGridLayout, QMessageBox, QComboBox, QDateEdit
+    QPushButton, QGridLayout, QMessageBox, QComboBox, QDateEdit,
+    QInputDialog, QListWidget, QListWidgetItem, QHBoxLayout, QCompleter,
+    QDialog, QDialogButtonBox, QVBoxLayout
 )
-from PyQt5.QtCore import QDate
+from PyQt5.QtCore import QDate, Qt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import cm
@@ -53,9 +55,15 @@ class ImportMaritimeForm(QWidget):
         self.date_im5.setDate(QDate.currentDate())
         self.date_im5.setDisplayFormat("dd/MM/yyyy")
 
-        # Partenaire dynamique
-        self.fournisseur = QLineEdit()
-        self.fClient = QLineEdit()
+        # Partenaire dynamique : searchable combo  add button (fournisseur/client)
+        self.fournisseur_combo = QComboBox()
+        self.fournisseur_combo.setEditable(True)
+        self.fournisseur_combo.lineEdit().setPlaceholderText("Rechercher ou ajouter fournisseur")
+        self.btn_add_fournisseur = QPushButton("➕")
+        self.fClient_combo = QComboBox()
+        self.fClient_combo.setEditable(True)
+        self.fClient_combo.lineEdit().setPlaceholderText("Rechercher ou ajouter client")
+        self.btn_add_client = QPushButton("➕")
         self.partner_label = QLabel()
 
         # Transport dynamique
@@ -80,7 +88,12 @@ class ImportMaritimeForm(QWidget):
         self.eta_factory = QLineEdit()
         self.im8 = QLineEdit()
         self.im5 = QLineEdit()
-        self.transitaire = QLineEdit()
+        # Transitaires : recherche  liste multi-sélection  add button
+        self.transitaire_search = QLineEdit()
+        self.transitaire_search.setPlaceholderText("Rechercher transitaires")
+        self.transitaire_list = QListWidget()
+        self.transitaire_list.setSelectionMode(QListWidget.MultiSelection)
+        self.btn_add_transitaire = QPushButton("➕")
         self.facture_transitaire = QLineEdit()
         self.remarques = QTextEdit()
 
@@ -92,8 +105,24 @@ class ImportMaritimeForm(QWidget):
         self._setup_layout(layout)
         self.setLayout(layout)
 
-        # Charger données entreprise et mettre à jour champs
+        # Connexions et chargement
+        self.btn_add_fournisseur.clicked.connect(self.add_fournisseur)
+        self.btn_add_client.clicked.connect(self.add_client)
+        self.btn_add_transitaire.clicked.connect(self.add_transitaire)
+        self.fournisseur_combo.lineEdit().textEdited.connect(self.on_fournisseur_edited)
+        self.fClient_combo.lineEdit().textEdited.connect(self.on_client_edited)
+        self.transitaire_search.textChanged.connect(self.filter_transitaires)
+        self.transitaire_search.returnPressed.connect(self.on_transitaire_entered)
+
+        # context menu / double-click on transitaire -> ajouter comme fournisseur
+        self.transitaire_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.transitaire_list.customContextMenuRequested.connect(self.on_transitaire_context_menu)
+        self.transitaire_list.itemDoubleClicked.connect(self.add_transitaire_as_fournisseur)
+        print("[pdf_1] transitaire list hooks installed")
+
+        # Charger données entreprise et partenaires, puis mettre à jour champs
         self.load_company_info()
+        self.load_partners()
         self.update_fields(self.type_dossier.currentText())
 
     # ===== Organisation layout =====
@@ -109,9 +138,18 @@ class ImportMaritimeForm(QWidget):
         layout.addWidget(self.traité_par, 1, 1)
 
         layout.addWidget(self.partner_label, 2, 0)
-        layout.addWidget(self.fournisseur, 2, 1)
-        layout.addWidget(self.fClient, 2, 1)
-        self.fClient.hide()
+        # fournisseur (combo  add)
+        h_f = QHBoxLayout()
+        h_f.addWidget(self.fournisseur_combo)
+        h_f.addWidget(self.btn_add_fournisseur)
+        layout.addLayout(h_f, 2, 1)
+        # client (combo  add) - swapped based on dossier type
+        h_c = QHBoxLayout()
+        h_c.addWidget(self.fClient_combo)
+        h_c.addWidget(self.btn_add_client)
+        layout.addLayout(h_c, 2, 1)
+        self.fClient_combo.hide()
+        self.btn_add_client.hide()
         layout.addWidget(QLabel("Facture N°"), 2, 2)
         layout.addWidget(self.facture_no, 2, 3)
 
@@ -163,7 +201,14 @@ class ImportMaritimeForm(QWidget):
         layout.addWidget(self.date_im5, 10, 3)
 
         layout.addWidget(QLabel("TRANSITAIRE"), 11, 0)
-        layout.addWidget(self.transitaire, 11, 1)
+        # search  list  add
+        h_t = QHBoxLayout()
+        left_v = QGridLayout()
+        left_v.addWidget(self.transitaire_search, 0, 0)
+        left_v.addWidget(self.transitaire_list, 1, 0)
+        h_t.addLayout(left_v)
+        h_t.addWidget(self.btn_add_transitaire)
+        layout.addLayout(h_t, 11, 1)
         layout.addWidget(QLabel("#Facture"), 11, 2)
         layout.addWidget(self.facture_transitaire, 11, 3)
 
@@ -194,12 +239,233 @@ class ImportMaritimeForm(QWidget):
     def update_partner_field(self, type_value):
         self.partner_label.setText(DossierConditions.get_partner_label(type_value))
         if DossierConditions.is_import(type_value):
-            self.fClient.hide()
-            self.fournisseur.show()
+            # import -> utiliser fournisseur
+            self.fClient_combo.hide()
+            self.btn_add_client.hide()
+            self.fournisseur_combo.show()
+            self.btn_add_fournisseur.show()
         else:
-            self.fournisseur.hide()
-            self.fClient.show()
+            # export -> utiliser client
+            self.fournisseur_combo.hide()
+            self.btn_add_fournisseur.hide()
+            self.fClient_combo.show()
+            self.btn_add_client.show()
         self.port_label.setText(DossierConditions.get_port_label(type_value))
+
+    # ===== Partners / Transitaires helpers =====
+    def load_partners(self):
+        conn = None
+        try:
+            conn = get_connection(parent=self)
+            if not conn:
+                return
+            cursor = conn.cursor()
+            # fournisseurs
+            self.fournisseur_combo.clear()
+            fournisseurs = []
+            cursor.execute("SELECT nom, adresse FROM fournisseur ORDER BY nom")
+            for nom, adresse in cursor.fetchall():
+                self.fournisseur_combo.addItem(nom)
+                self.fournisseur_combo.setItemData(self.fournisseur_combo.count()-1, adresse, role=Qt.UserRole)
+                fournisseurs.append(nom)
+            # clients
+            self.fClient_combo.clear()
+            clients = []
+            cursor.execute("SELECT nom, adresse FROM client ORDER BY nom")
+            for nom, adresse in cursor.fetchall():
+                self.fClient_combo.addItem(nom)
+                self.fClient_combo.setItemData(self.fClient_combo.count()-1, adresse, role=Qt.UserRole)
+                clients.append(nom)
+            # completions
+            self.fournisseur_combo.setCompleter(QCompleter(fournisseurs))
+            self.fClient_combo.setCompleter(QCompleter(clients))
+            # transitaires
+            self.transitaire_list.clear()
+            cursor.execute("SELECT nom, adresse, nif, stat FROM transitaire ORDER BY nom")
+            for nom, adresse, nif, stat in cursor.fetchall():
+                item = QListWidgetItem(nom)
+                item.setData(Qt.UserRole, {"adresse": adresse, "nif": nif, "stat": stat})
+                self.transitaire_list.addItem(item)
+        except Exception as exc:
+            QMessageBox.warning(self, "Erreur", f"Impossible de charger partenaires : {exc}")
+        finally:
+            try:
+                if conn:
+                    conn.close()
+            except Exception:
+                pass
+
+    def on_fournisseur_edited(self, text):
+        idx = self.fournisseur_combo.findText(text)
+        if idx >= 0:
+            addr = self.fournisseur_combo.itemData(idx, role=Qt.UserRole) or ""
+            self.adresse_fournisseur.setPlainText(addr)
+        else:
+            self.adresse_fournisseur.clear()
+
+    def on_client_edited(self, text):
+        idx = self.fClient_combo.findText(text)
+        if idx >= 0:
+            addr = self.fClient_combo.itemData(idx, role=Qt.UserRole) or ""
+            self.adresse_fournisseur.setPlainText(addr)
+        else:
+            self.adresse_fournisseur.clear()
+
+    def filter_transitaires(self, term: str):
+        term = term.lower().strip()
+        for i in range(self.transitaire_list.count()):
+            it = self.transitaire_list.item(i)
+            it.setHidden(term not in it.text().lower())
+
+    def on_transitaire_entered(self):
+        name = self.transitaire_search.text().strip()
+        print(f"[pdf_1] on_transitaire_entered: {name!r}")
+        if not name:
+            return
+        # recherche exacte (case-insensitive)
+        matches = [
+            self.transitaire_list.item(i)
+            for i in range(self.transitaire_list.count())
+            if self.transitaire_list.item(i).text().lower() == name.lower()
+        ]
+        if matches:
+            item = matches[0]
+            item.setSelected(True)
+            self.transitaire_list.scrollToItem(item)
+            print(f"[pdf_1] transitaire trouvé et sélectionné: {item.text()!r}")
+            return
+
+        # pas trouvé -> proposer d'ajouter via le formulaire complet
+        ans = QMessageBox.question(
+            self, "Transitaire introuvable",
+            f"Le transitaire '{name}' n'existe pas. Voulez-vous l'ajouter ?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if ans != QMessageBox.Yes:
+            return
+
+        try:
+            from Add_transitaire import Transitaire
+        except Exception:
+            from .Add_transitaire import Transitaire
+
+        dialog = Transitaire(nom=name)
+        dialog.setWindowModality(Qt.ApplicationModal)
+        dialog.saved.connect(lambda data: self._on_transitaire_saved(data))
+        print(f"[pdf_1] ouverture Add_transitaire pré-rempli: {name!r}")
+        dialog.show()
+
+    def add_fournisseur(self):
+        nom, ok = QInputDialog.getText(self, "Nouveau fournisseur", "Nom")
+        if not ok or not nom.strip():
+            return
+        adresse, ok2 = QInputDialog.getText(self, "Adresse", "Adresse")
+        if not ok2 or not adresse.strip():
+            QMessageBox.warning(self, "Erreur", "Veuillez renseigner le nom et l'adresse du fournisseur.")
+            return
+        conn = None
+        try:
+            conn = get_connection(parent=self)
+            if not conn:
+                return
+            cursor = conn.cursor()
+            try:
+                cursor.execute("""
+                    INSERT INTO fournisseur (nom, adresse)
+                    VALUES (?, ?)
+                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
+                """, (nom.strip(), adresse.strip()))
+            except Exception:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO fournisseur (nom, adresse) VALUES (?, ?)",
+                    (nom.strip(), adresse.strip())
+                )
+            conn.commit()
+            QMessageBox.information(self, "Succès", "Fournisseur ajouté / mis à jour.")
+            self.load_partners()
+            idx = self.fournisseur_combo.findText(nom.strip())
+            if idx >= 0:
+                self.fournisseur_combo.setCurrentIndex(idx)
+                addr = self.fournisseur_combo.itemData(idx, role=Qt.UserRole) or ""
+                self.adresse_fournisseur.setPlainText(addr)
+        except Exception as exc:
+            QMessageBox.warning(self, "Erreur", f"Impossible d'ajouter fournisseur : {exc}")
+        finally:
+            try:
+                if conn:
+                    conn.close()
+            except Exception:
+                pass
+
+    def add_client(self):
+        try:
+            from Add_client import Client
+        except Exception:
+            from .Add_client import Client
+
+        dialog = Client()
+        dialog.setWindowModality(Qt.ApplicationModal)
+        dialog.saved.connect(lambda data: self._on_client_saved(data))
+        print("[pdf_1] ouverture Add_client")
+        dialog.show()
+
+    def _on_client_saved(self, data: dict):
+        print(f"[pdf_1] _on_client_saved called with: {data}")
+        name = data.get("nom")
+        # refresh et sélectionne le client ajouté (ou clear si deleted)
+        self.load_partners()
+        if name:
+            idx = self.fClient_combo.findText(name, Qt.MatchExactly)
+            if idx >= 0:
+                self.fClient_combo.setCurrentIndex(idx)
+                addr = self.fClient_combo.itemData(idx, role=Qt.UserRole) or ""
+                self.adresse_fournisseur.setPlainText(addr)
+
+    def add_transitaire(self):
+        # ouvrir le formulaire Add_transitaire DANS une QDialog modale
+        try:
+            from Add_transitaire import Transitaire
+        except Exception:
+            from .Add_transitaire import Transitaire
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Ajouter / Modifier Transitaire")
+        v = QVBoxLayout(dlg)
+
+        widget = Transitaire()
+        v.addWidget(widget)
+
+        btns = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        v.addWidget(btns)
+
+        def on_save():
+            print("[pdf_1] save clicked in dialog -> widget.save_transitaire()")
+            widget.save_transitaire()
+
+        btns.accepted.connect(on_save)
+        btns.rejected.connect(dlg.reject)
+
+        # quand le widget émet saved, on rafraîchit et on ferme le dialog
+        def _on_saved_and_close(data):
+            print(f"[pdf_1] Add_transitaire dialog saved -> {data}")
+            self._on_transitaire_saved(data)
+            dlg.accept()
+
+        widget.saved.connect(_on_saved_and_close)
+
+        print("[pdf_1] ouverture Add_transitaire en dialog")
+        dlg.exec_()
+
+    def _on_transitaire_saved(self, data: dict):
+        print(f"[pdf_1] _on_transitaire_saved called with: {data}")
+        name = data.get("nom")
+        if not name:
+            return
+        # refresh et sélectionne le transitaire ajouté
+        self.load_partners()
+        items = self.transitaire_list.findItems(name, Qt.MatchExactly)
+        if items:
+            items[0].setSelected(True)
 
     # ===== Infos entreprise =====
     def load_company_info(self):
@@ -236,7 +502,7 @@ class ImportMaritimeForm(QWidget):
             file_path = os.path.join(folder, f"{base_name}.pdf")
             while os.path.exists(file_path):
                 file_path = os.path.join(folder, f"{base_name}_v{version}.pdf")
-                version += 1
+                version = 1
 
             c = canvas.Canvas(file_path, pagesize=A4)
             y = A4[1] - 2*cm
@@ -258,7 +524,27 @@ class ImportMaritimeForm(QWidget):
 
             # Infos dossier
             transport_name = self.navire.text() if self.navire.isVisible() else self.avion.text()
-            partner_name = self.fournisseur.text() if self.fournisseur.isVisible() else self.fClient.text()
+            partner_name = (self.fournisseur_combo.currentText()
+                            if self.fournisseur_combo.isVisible() else self.fClient_combo.currentText())
+            trans_selected = [i.text() for i in self.transitaire_list.selectedItems()]
+            selected = self.transitaire_list.selectedItems()
+            if selected:
+                parts = []
+                for it in selected:
+                    name = it.text()
+                    data = it.data(Qt.UserRole) or {}
+                    extras = []
+                    if data.get("adresse"):
+                        extras.append(f"Adresse: {data.get('adresse')}")
+                    if data.get("nif"):
+                        extras.append(f"NIF: {data.get('nif')}")
+                    if data.get("stat"):
+                        extras.append(f"STAT: {data.get('stat')}")
+                    part = name + (f" ({'; '.join(extras)})" if extras else "")
+                    parts.append(part)
+                draw_line(f"Transitaire(s) : {'; '.join(parts)} - facture : {self.facture_transitaire.text()}")
+            else:
+                draw_line(f"Transitaire(s) :  - facture : {self.facture_transitaire.text()}")
 
             draw_line(f"DOSSIER N° : {self.dossier_no.text()} ({self.type_dossier.currentText()})", bold=True)
             draw_line(f"{self.partner_label.text()} : {partner_name}")
@@ -278,7 +564,7 @@ class ImportMaritimeForm(QWidget):
             draw_line(f"ETA FACTORY : {self.eta_factory.text()}")
             draw_line(f"I.M 8 : {self.im8.text()} - Date : {self.date_im8.text()}")
             draw_line(f"I.M 5 : {self.im5.text()} - Date : {self.date_im5.text()}")
-            draw_line(f"Transitaire : {self.transitaire.text()} - facture : {self.facture_transitaire.text()}")
+            draw_line(f"Transitaire(s) : {transaires_text} - facture : {self.facture_transitaire.text()}")
             draw_line(f"Remarques : {self.remarques.toPlainText()}")
 
             c.showPage()
@@ -287,3 +573,67 @@ class ImportMaritimeForm(QWidget):
 
         except Exception as e:
             QMessageBox.critical(self, "Erreur", str(e))
+
+    def on_transitaire_context_menu(self, pos):
+        item = self.transitaire_list.itemAt(pos)
+        if not item:
+            return
+        name = item.text()
+        data = item.data(Qt.UserRole) or {}
+        print(f"[pdf_1] context menu on transitaire: {name}, data={data}")
+        from PyQt5.QtWidgets import QMenu
+        menu = QMenu()
+        act_add = menu.addAction("Ajouter comme fournisseur")
+        action = menu.exec_(self.transitaire_list.mapToGlobal(pos))
+        if action == act_add:
+            self._create_fournisseur_from_transitaire(name, data)
+
+    def add_transitaire_as_fournisseur(self, item):
+        # item can be QListWidgetItem
+        name = item.text() if hasattr(item, "text") else None
+        if not name:
+            return
+        data = item.data(Qt.UserRole) or {}
+        print(f"[pdf_1] double click transitaire -> add as fournisseur: {name}, data={data}")
+        self._create_fournisseur_from_transitaire(name, data)
+
+    def _create_fournisseur_from_transitaire(self, name: str, data: dict):
+        adr = (data.get("adresse") or "").strip()
+        if not adr:
+            QMessageBox.warning(self, "Erreur", "Le transitaire n'a pas d'adresse enregistrée.")
+            return
+        reply = QMessageBox.question(self, "Confirmer", f"Créer le fournisseur '{name}' à partir du transitaire ?")
+        if reply != QMessageBox.Yes:
+            return
+        conn = None
+        try:
+            conn = get_connection(parent=self)
+            if not conn:
+                return
+            cursor = conn.cursor()
+            try:
+                cursor.execute("""
+                    INSERT INTO fournisseur (nom, adresse)
+                    VALUES (?, ?)
+                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
+                """, (name.strip(), adr))
+            except Exception:
+                cursor.execute("INSERT OR REPLACE INTO fournisseur (nom, adresse) VALUES (?, ?)", (name.strip(), adr))
+            conn.commit()
+            print(f"[pdf_1] created/updated fournisseur from transitaire: {name!r}")
+            QMessageBox.information(self, "Succès", f"Fournisseur '{name}' ajouté / mis à jour.")
+            self.load_partners()
+            idx = self.fournisseur_combo.findText(name.strip())
+            if idx >= 0:
+                self.fournisseur_combo.setCurrentIndex(idx)
+                addr = self.fournisseur_combo.itemData(idx, role=Qt.UserRole) or ""
+                self.adresse_fournisseur.setPlainText(addr)
+        except Exception as exc:
+            print(f"[pdf_1] error creating fournisseur from transitaire: {exc}")
+            QMessageBox.warning(self, "Erreur", f"Impossible de créer fournisseur : {exc}")
+        finally:
+            try:
+                if conn:
+                    conn.close()
+            except Exception:
+                pass
