@@ -1,0 +1,70 @@
+from PyQt5.QtWidgets import (
+    QWidget, QLabel, QLineEdit,
+    QFormLayout, QVBoxLayout, QPushButton, QMessageBox
+)
+from PyQt5.QtCore import Qt, QTimer
+import os
+import sys
+
+from controllers.fournisseur_controller import FournisseurController
+
+class Fournisseur(QWidget):
+    def __init__(self, nom_init: str = "", adresse_init: str = ""):
+        super().__init__()
+
+        title = QLabel("Gestion des Fournisseurs")
+        title.setAlignment(Qt.AlignLeft)
+        title.setStyleSheet("font-size: 20px; font-weight: bold; margin-bottom: 20px;")
+
+        self.nom = QLineEdit()
+        self.adresse = QLineEdit()
+
+        form = QFormLayout()
+        form.addRow("Nom du fournisseur", self.nom)
+        form.addRow("Adresse", self.adresse)
+
+        self.btn_save = QPushButton("ENREGISTRER")
+        self.btn_save.clicked.connect(self.save_fournisseur)
+
+        layout = QVBoxLayout()
+        layout.addWidget(title)
+        layout.addLayout(form)
+        layout.addWidget(self.btn_save)
+        layout.addStretch()
+        self.setLayout(layout)
+
+        # Préremplir si des valeurs ont été fournies lors de l'instanciation
+        if nom_init:
+            self.nom.setText(nom_init)
+        if adresse_init:
+            self.adresse.setText(adresse_init)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QTimer.singleShot(0, self.load_data)
+
+    def load_data(self):
+        """Charge les données des fournisseurs via FournisseurController"""
+        try:
+            rows = FournisseurController.get_all(parent=self)
+            if rows:
+                nom, adresse = rows[0]
+                self.nom.setText(nom)
+                self.adresse.setText(adresse)
+        except Exception as exc:
+            QMessageBox.warning(self, "Erreur", f"Impossible de charger les données : {exc}")
+
+    def save_fournisseur(self):
+        """Enregistre les données du fournisseur via FournisseurController"""
+        nom = self.nom.text()
+        adresse = self.adresse.text()
+
+        if not nom or not adresse:
+            QMessageBox.warning(self, "Erreur", "Veuillez remplir tous les champs.")
+            return
+
+        try:
+            FournisseurController.save(nom, adresse, parent=self)
+            QMessageBox.information(self, "Succès", "Données du fournisseur enregistrées avec succès.")
+        except Exception as exc:
+            QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")

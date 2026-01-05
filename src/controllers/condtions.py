@@ -68,71 +68,25 @@ class DossierConditions:
         return "Port"
 
 
-# ===== Controllers (logique métier / accès DB) =====
+# Backwards compatibility shim (kept for existing imports in code)
 from typing import List, Optional
-try:
-    # fonctions DB centralisées (toutes les requêtes SQL sont ici)
-    from database.database import (
-        fetch_clients, save_client, delete_client,
-        fetch_fournisseurs, save_fournisseur,
-        fetch_transitaires, save_transitaire,
-        fetch_entreprise, save_entreprise
-    )
-except Exception:
-    # fallback si l'import diffère selon l'exécution
-    from database import (
-        fetch_clients, save_client, delete_client,
-        fetch_fournisseurs, save_fournisseur,
-        fetch_transitaires, save_transitaire,
-        fetch_entreprise, save_entreprise
-    )
 
 try:
-    from Models.entities import Client, Fournisseur, Transitaire, Entreprise
+    # Prefer explicit controllers package
+    from .client_controller import ClientController
+    from .fournisseur_controller import FournisseurController
+    from .transitaire_controller import TransitaireController
+    from .entreprise_controller import EntrepriseController
+    from .dossier import DossierConditions
 except Exception:
-    # fallback si l'import diffère selon l'exécution
-    from src.Models.entities import Client, Fournisseur, Transitaire, Entreprise
+    # fallback to top-level imports if package import style differs
+    from client_controller import ClientController
+    from fournisseur_controller import FournisseurController
+    from transitaire_controller import TransitaireController
+    from entreprise_controller import EntrepriseController
+    from dossier import DossierConditions
 
-
-class ClientController:
-    @staticmethod
-    def get_all(parent=None) -> List[tuple]:
-        return fetch_clients(parent=parent)
-
-    @staticmethod
-    def save(nom: str, adresse: str, parent=None):
-        return save_client(nom, adresse, parent=parent)
-
-    @staticmethod
-    def delete(nom: str, parent=None):
-        return delete_client(nom, parent=parent)
-
-
-class FournisseurController:
-    @staticmethod
-    def get_all(parent=None) -> List[tuple]:
-        return fetch_fournisseurs(parent=parent)
-
-    @staticmethod
-    def save(nom: str, adresse: str, parent=None):
-        return save_fournisseur(nom, adresse, parent=parent)
-
-
-class TransitaireController:
-    @staticmethod
-    def get_all(parent=None) -> List[tuple]:
-        return fetch_transitaires(parent=parent)
-
-    @staticmethod
-    def save(nom: str, adresse: str, nif: str = "", stat: str = "", parent=None):
-        return save_transitaire(nom, adresse, nif=nif, stat=stat, parent=parent)
-
-
-class EntrepriseController:
-    @staticmethod
-    def get(parent=None) -> Optional[tuple]:
-        return fetch_entreprise(parent=parent)
-
-    @staticmethod
-    def save(data: dict, parent=None):
-        return save_entreprise(data, parent=parent)
+# Export the same public API as before
+__all__ = [
+    'ClientController', 'FournisseurController', 'TransitaireController', 'EntrepriseController', 'DossierConditions'
+]
