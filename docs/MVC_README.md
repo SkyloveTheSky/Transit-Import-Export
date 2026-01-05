@@ -13,7 +13,7 @@ Points importants :
 - **Toutes les requêtes SQL sont centralisées dans** `src/database/database.py` (fonctions `fetch_*` / `save_*` / `delete_*`).
 - Les vues émettent des signaux (ex : `saved`) lorsque des modifications importantes sont effectuées.
 - Tests rapides :
-  - Import check : `./env/bin/python -c "import sys; sys.path.append('src'); import Models.Add_client, Models.add_fournisseur, Models.Add_transitaire, Models.parametre_entreprise, Models.pdf_1, controllers.condtions; print('imports OK')"`
+  - Import check : `./env/bin/python -c "import sys; sys.path.append('src'); import Models.Add_client, Models.add_fournisseur, Models.Add_transitaire, Models.parametre_entreprise, Views.import_form, controllers.condtions; print('imports OK')"`
 
 Prochaines étapes recommandées :
 - Ajouter tests unitaires pour les controllers

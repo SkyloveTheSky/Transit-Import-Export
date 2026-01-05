@@ -1,6 +1,6 @@
 try:
-    from .pdf_1 import ImportMaritimeForm
+    from .traitement import ImportMaritimeForm
 except Exception:
-    from src.Views.pdf_1 import ImportMaritimeForm
+    from src.Views.traitement import ImportMaritimeForm
 
 __all__ = ["ImportMaritimeForm"]
