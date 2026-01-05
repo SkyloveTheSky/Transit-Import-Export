@@ -9,6 +9,7 @@ env/
 
 # PDF générés
 src/pdfs/
+Templates_data/
 
 # Config locaux
 src/database/fetra.db
@@ -17,3 +18,4 @@ src/database/db_config.txt
 # IDE
 .vscode/
 .idea/
+
