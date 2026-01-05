@@ -3,16 +3,17 @@ from PyQt5.QtWidgets import (
     QFormLayout, QVBoxLayout, QPushButton, QMessageBox,
     QHBoxLayout, QListWidget, QListWidgetItem
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 import os
 import sys
 
 
 # Ajouter src/database au path
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../database"))
-from database import get_connection
+from controllers.condtions import ClientController
 
 class Client (QWidget):
+    saved = pyqtSignal(dict)
     def __init__(self, nom_init: str = "", adresse_init: str = ""):
         super().__init__()
 
@@ -68,31 +69,16 @@ class Client (QWidget):
         QTimer.singleShot(0, self.load_data)
 
     def load_data(self):
-        """Charge les données des clients dans la liste"""
+        """Charge les données des clients dans la liste via ClientController"""
         self.list_clients.clear()
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT nom, adresse
-                FROM client
-                ORDER BY nom
-            """)
-            for nom, adresse in cursor.fetchall():
+            rows = ClientController.get_all(parent=self)
+            for nom, adresse in rows:
                 item = QListWidgetItem(f"{nom} — {adresse}")
                 item.setData(Qt.UserRole, (nom, adresse))
                 self.list_clients.addItem(item)
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Impossible de charger les clients : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
 
     def on_select_client(self):
         items = self.list_clients.selectedItems()
@@ -125,28 +111,16 @@ class Client (QWidget):
         if reply != QMessageBox.Yes:
             return
 
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM client WHERE nom = ?", (nom,))
-            conn.commit()
+            ClientController.delete(nom, parent=self)
             QMessageBox.information(self, "Succès", "Client supprimé.")
             self.clear_fields()
             self.load_data()
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Erreur lors de la suppression : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
 
     def save_client(self):
-        """Enregistre ou met à jour les données du client"""
+        """Enregistre ou met à jour les données du client via ClientController"""
         nom = self.nom.text().strip()
         adresse = self.adresse.text().strip()
 
@@ -154,32 +128,11 @@ class Client (QWidget):
             QMessageBox.warning(self, "Erreur", "Veuillez remplir tous les champs.")
             return
 
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            try:
-                cursor.execute("""
-                    INSERT INTO client (nom, adresse)
-                    VALUES (?, ?)
-                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
-                """, (nom, adresse))
-            except Exception:
-                # Fallback pour anciennes versions SQLite
-                cursor.execute(
-                    "INSERT OR REPLACE INTO client (nom, adresse) VALUES (?, ?)",
-                    (nom, adresse)
-                )
-            conn.commit()
+            ClientController.save(nom, adresse, parent=self)
             QMessageBox.information(self, "Succès", "Données du client enregistrées avec succès.")
+            # émettre signal pour les consommateurs (ex: pdf_1) et rafraîchir
+            self.saved.emit({"nom": nom})
             self.load_data()
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass

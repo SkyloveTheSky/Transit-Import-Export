@@ -9,11 +9,7 @@ import sys
 
 # Ajouter src/database au path
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../database"))
-try:
-    from database import get_connection
-except ImportError:
-    # fallback si la structure change (optionnel)
-    from database.database import get_connection
+from controllers.condtions import TransitaireController
 
 class Transitaire(QWidget):
     saved = pyqtSignal(dict)
@@ -74,24 +70,8 @@ class Transitaire(QWidget):
             QMessageBox.warning(self, "Erreur", "Veuillez renseigner le nom et l'adresse du transitaire.")
             return
 
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            try:
-                cursor.execute("""
-                    INSERT INTO transitaire (nom, adresse, nif, stat)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse, nif=excluded.nif, stat=excluded.stat
-                """, (nom, adresse, nif or "", stat or ""))
-            except Exception:
-                cursor.execute(
-                    "INSERT OR REPLACE INTO transitaire (nom, adresse, nif, stat) VALUES (?, ?, ?, ?)",
-                    (nom, adresse, nif or "", stat or "")
-                )
-            conn.commit()
+            TransitaireController.save(nom, adresse, nif=nif, stat=stat, parent=self)
             print(f"[Add_transitaire] saved: nom={nom!r}, adresse={adresse!r}, nif={nif!r}, stat={stat!r}")
             QMessageBox.information(self, "Succès", "Transitaire ajouté / mis à jour.")
             # émet un signal pour prévenir
@@ -100,9 +80,3 @@ class Transitaire(QWidget):
         except Exception as exc:
             print(f"[Add_transitaire] error saving transitaire: {exc}")
             QMessageBox.warning(self, "Erreur", f"Impossible d'ajouter transitaire : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass

@@ -9,11 +9,7 @@ import sys
 
 # Ajouter src/database au path
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../database"))
-try:
-    from database import get_connection
-except ImportError:
-    # fallback si la structure change (optionnel)
-    from database.database import get_connection
+from controllers.condtions import FournisseurController
 
 class Fournisseur(QWidget):
     def __init__(self, nom_init: str = "", adresse_init: str = ""):
@@ -55,29 +51,18 @@ class Fournisseur(QWidget):
         QTimer.singleShot(0, self.load_data)
 
     def load_data(self):
-        """Charge les données des fournisseurs"""
-        conn = None
+        """Charge les données des fournisseurs via FournisseurController"""
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            cursor.execute("SELECT nom, adresse FROM fournisseur")
-            fournisseur = cursor.fetchone()
-            if fournisseur:
-                self.nom.setText(fournisseur[0])
-                self.adresse.setText(fournisseur[1])
+            rows = FournisseurController.get_all(parent=self)
+            if rows:
+                nom, adresse = rows[0]
+                self.nom.setText(nom)
+                self.adresse.setText(adresse)
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Impossible de charger les données : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
 
     def save_fournisseur(self):
-        """Enregistre les données du fournisseur"""
+        """Enregistre les données du fournisseur via FournisseurController"""
         nom = self.nom.text()
         adresse = self.adresse.text()
 
@@ -85,31 +70,8 @@ class Fournisseur(QWidget):
             QMessageBox.warning(self, "Erreur", "Veuillez remplir tous les champs.")
             return
 
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            try:
-                cursor.execute("""
-                    INSERT INTO fournisseur (nom, adresse)
-                    VALUES (?, ?)
-                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
-                """, (nom, adresse))
-            except Exception:
-                # Fallback compatible (plus ancien SQLite)
-                cursor.execute(
-                    "INSERT OR REPLACE INTO fournisseur (nom, adresse) VALUES (?, ?)",
-                    (nom, adresse)
-                )
-            conn.commit()
+            FournisseurController.save(nom, adresse, parent=self)
             QMessageBox.information(self, "Succès", "Données du fournisseur enregistrées avec succès.")
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass

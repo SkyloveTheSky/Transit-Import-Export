@@ -13,11 +13,8 @@ from datetime import datetime
 import os
 import sys
 
-from controllers.condtions import DossierConditions
+from controllers.condtions import DossierConditions, ClientController, FournisseurController, TransitaireController, EntrepriseController
 
-# Ajouter src/database au path
-sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../database"))
-from database import get_connection
 
 
 class ImportMaritimeForm(QWidget):
@@ -254,25 +251,18 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Partners / Transitaires helpers =====
     def load_partners(self):
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
             # fournisseurs
             self.fournisseur_combo.clear()
             fournisseurs = []
-            cursor.execute("SELECT nom, adresse FROM fournisseur ORDER BY nom")
-            for nom, adresse in cursor.fetchall():
+            for nom, adresse in FournisseurController.get_all(parent=self):
                 self.fournisseur_combo.addItem(nom)
                 self.fournisseur_combo.setItemData(self.fournisseur_combo.count()-1, adresse, role=Qt.UserRole)
                 fournisseurs.append(nom)
             # clients
             self.fClient_combo.clear()
             clients = []
-            cursor.execute("SELECT nom, adresse FROM client ORDER BY nom")
-            for nom, adresse in cursor.fetchall():
+            for nom, adresse in ClientController.get_all(parent=self):
                 self.fClient_combo.addItem(nom)
                 self.fClient_combo.setItemData(self.fClient_combo.count()-1, adresse, role=Qt.UserRole)
                 clients.append(nom)
@@ -281,19 +271,12 @@ class ImportMaritimeForm(QWidget):
             self.fClient_combo.setCompleter(QCompleter(clients))
             # transitaires
             self.transitaire_list.clear()
-            cursor.execute("SELECT nom, adresse, nif, stat FROM transitaire ORDER BY nom")
-            for nom, adresse, nif, stat in cursor.fetchall():
+            for nom, adresse, nif, stat in TransitaireController.get_all(parent=self):
                 item = QListWidgetItem(nom)
                 item.setData(Qt.UserRole, {"adresse": adresse, "nif": nif, "stat": stat})
                 self.transitaire_list.addItem(item)
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Impossible de charger partenaires : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
 
     def on_fournisseur_edited(self, text):
         idx = self.fournisseur_combo.findText(text)
@@ -363,24 +346,8 @@ class ImportMaritimeForm(QWidget):
         if not ok2 or not adresse.strip():
             QMessageBox.warning(self, "Erreur", "Veuillez renseigner le nom et l'adresse du fournisseur.")
             return
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            try:
-                cursor.execute("""
-                    INSERT INTO fournisseur (nom, adresse)
-                    VALUES (?, ?)
-                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
-                """, (nom.strip(), adresse.strip()))
-            except Exception:
-                cursor.execute(
-                    "INSERT OR REPLACE INTO fournisseur (nom, adresse) VALUES (?, ?)",
-                    (nom.strip(), adresse.strip())
-                )
-            conn.commit()
+            FournisseurController.save(nom.strip(), adresse.strip(), parent=self)
             QMessageBox.information(self, "Succès", "Fournisseur ajouté / mis à jour.")
             self.load_partners()
             idx = self.fournisseur_combo.findText(nom.strip())
@@ -390,12 +357,6 @@ class ImportMaritimeForm(QWidget):
                 self.adresse_fournisseur.setPlainText(addr)
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Impossible d'ajouter fournisseur : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
 
     def add_client(self):
         try:
@@ -470,20 +431,13 @@ class ImportMaritimeForm(QWidget):
     # ===== Infos entreprise =====
     def load_company_info(self):
         try:
-            conn = get_connection()
-            cursor = conn.cursor()
-            cursor.execute("""
-                SELECT nom, adresse, commune, region
-                FROM parametre_entreprise WHERE id = 1
-            """)
-            row = cursor.fetchone()
+            row = EntrepriseController.get(parent=self)
             if row:
                 self.company_nom = row[0]
                 self.company_adresse = f"{row[1]}\nCommune {row[2]}\nRegion {row[3]}"
             else:
                 self.company_nom = ""
                 self.company_adresse = ""
-            conn.close()
         except Exception:
             self.company_nom = ""
             self.company_adresse = ""
@@ -605,21 +559,8 @@ class ImportMaritimeForm(QWidget):
         reply = QMessageBox.question(self, "Confirmer", f"Créer le fournisseur '{name}' à partir du transitaire ?")
         if reply != QMessageBox.Yes:
             return
-        conn = None
         try:
-            conn = get_connection(parent=self)
-            if not conn:
-                return
-            cursor = conn.cursor()
-            try:
-                cursor.execute("""
-                    INSERT INTO fournisseur (nom, adresse)
-                    VALUES (?, ?)
-                    ON CONFLICT(nom) DO UPDATE SET adresse=excluded.adresse
-                """, (name.strip(), adr))
-            except Exception:
-                cursor.execute("INSERT OR REPLACE INTO fournisseur (nom, adresse) VALUES (?, ?)", (name.strip(), adr))
-            conn.commit()
+            FournisseurController.save(name.strip(), adr, parent=self)
             print(f"[pdf_1] created/updated fournisseur from transitaire: {name!r}")
             QMessageBox.information(self, "Succès", f"Fournisseur '{name}' ajouté / mis à jour.")
             self.load_partners()
@@ -631,9 +572,3 @@ class ImportMaritimeForm(QWidget):
         except Exception as exc:
             print(f"[pdf_1] error creating fournisseur from transitaire: {exc}")
             QMessageBox.warning(self, "Erreur", f"Impossible de créer fournisseur : {exc}")
-        finally:
-            try:
-                if conn:
-                    conn.close()
-            except Exception:
-                pass
