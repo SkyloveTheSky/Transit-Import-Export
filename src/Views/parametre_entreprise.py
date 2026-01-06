@@ -47,6 +47,7 @@ class ParametreEntreprise(QWidget):
 
     def load_data(self):
         """Charge les données de l'entreprise id=1 via EntrepriseController"""
+        print("[ParametreEntreprise.load_data] Classe=ParametreEntreprise, méthode=load_data, source=EntrepriseController.get")
         try:
             row = EntrepriseController.get(parent=self)
             if row:
@@ -62,6 +63,7 @@ class ParametreEntreprise(QWidget):
 
     def save_data(self):
         """Met à jour l'entreprise id=1 ou crée la ligne si elle n'existe pas via EntrepriseController"""
+        print("[ParametreEntreprise.save_data] Classe=ParametreEntreprise, méthode=save_data, utilise=EntrepriseController.save")
         if not self.nom.text():
             QMessageBox.warning(self, "Erreur", "Le nom de l'entreprise est obligatoire.")
             return

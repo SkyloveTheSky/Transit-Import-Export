@@ -51,12 +51,14 @@ class Transitaire(QWidget):
         QTimer.singleShot(0, self.load_data)
 
     def load_data(self):
+        print("[Transitaire.load_data] Classe=Transitaire, méthode=load_data, action=pré-remplir champs initiaux")
         self.nom.setText(self._init_nom or "")
         self.adresse.setText(self._init_adresse or "")
         self.nif.setText(self._init_nif or "")
         self.stat.setText(self._init_stat or "")
 
     def save_transitaire(self):
+        print("[Transitaire.save_transitaire] Classe=Transitaire, méthode=save_transitaire, utilise=TransitaireController.save")
         nom = self.nom.text().strip()
         adresse = self.adresse.text().strip()
         nif = self.nif.text().strip()

@@ -1,5 +1,5 @@
 import pytest
-from Models import Client, Fournisseur, Transitaire, Entreprise
+from src.Models import Client, Fournisseur, Transitaire, Entreprise
 
 
 def test_models_dataclasses_instantiation():

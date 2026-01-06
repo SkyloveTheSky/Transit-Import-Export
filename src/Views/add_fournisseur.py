@@ -45,6 +45,7 @@ class Fournisseur(QWidget):
 
     def load_data(self):
         """Charge les données des fournisseurs via FournisseurController"""
+        print("[Fournisseur.load_data] Classe=Fournisseur, méthode=load_data, source=FournisseurController.get_all")
         try:
             rows = FournisseurController.get_all(parent=self)
             if rows:
@@ -56,6 +57,7 @@ class Fournisseur(QWidget):
 
     def save_fournisseur(self):
         """Enregistre les données du fournisseur via FournisseurController"""
+        print("[Fournisseur.save_fournisseur] Classe=Fournisseur, méthode=save_fournisseur, utilise=FournisseurController.save")
         nom = self.nom.text()
         adresse = self.adresse.text()
 

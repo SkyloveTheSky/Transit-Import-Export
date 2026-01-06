@@ -1,5 +1,5 @@
 import uuid
-from database import (
+from src.database import (
     fetch_clients, save_client, delete_client,
     fetch_fournisseurs, save_fournisseur,
     fetch_transitaires, save_transitaire,

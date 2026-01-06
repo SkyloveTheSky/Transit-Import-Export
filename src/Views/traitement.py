@@ -125,6 +125,7 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Organisation layout =====
     def _setup_layout(self, layout):
+        print("[ImportMaritimeForm._setup_layout] Classe=ImportMaritimeForm, méthode=_setup_layout, rôle=construction UI dossier")
         layout.addWidget(QLabel("TYPE DE DOSSIER"), 0, 0)
         layout.addWidget(self.type_dossier, 0, 1)
         layout.addWidget(QLabel("DOSSIER N°"), 0, 2)
@@ -217,6 +218,7 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Mise à jour dynamique champs =====
     def update_fields(self, type_value):
+        print(f"[ImportMaritimeForm.update_fields] Classe=ImportMaritimeForm, méthode=update_fields, type_dossier={type_value!r}")
         self.update_partner_field(type_value)
         self.update_transport_field(type_value)
 
@@ -252,6 +254,7 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Partners / Transitaires helpers =====
     def load_partners(self):
+        print("[ImportMaritimeForm.load_partners] Classe=ImportMaritimeForm, méthode=load_partners, sources=FournisseurController,ClientController,TransitaireController")
         try:
             # fournisseurs
             self.fournisseur_combo.clear()
@@ -303,7 +306,7 @@ class ImportMaritimeForm(QWidget):
 
     def on_transitaire_entered(self):
         name = self.transitaire_search.text().strip()
-        print(f"[pdf_1] on_transitaire_entered: {name!r}")
+        print(f"[ImportMaritimeForm.on_transitaire_entered] Classe=ImportMaritimeForm, méthode=on_transitaire_entered, saisie={name!r}")
         if not name:
             return
         # recherche exacte (case-insensitive)
@@ -340,6 +343,7 @@ class ImportMaritimeForm(QWidget):
         dialog.show()
 
     def add_fournisseur(self):
+        print("[ImportMaritimeForm.add_fournisseur] Classe=ImportMaritimeForm, méthode=add_fournisseur, ouvre=dialog inline, utilise=FournisseurController.save")
         nom, ok = QInputDialog.getText(self, "Nouveau fournisseur", "Nom")
         if not ok or not nom.strip():
             return
@@ -360,6 +364,7 @@ class ImportMaritimeForm(QWidget):
             QMessageBox.warning(self, "Erreur", f"Impossible d'ajouter fournisseur : {exc}")
 
     def add_client(self):
+        print("[ImportMaritimeForm.add_client] Classe=ImportMaritimeForm, méthode=add_client, ouvre=Add_client.Client")
         try:
             from Add_client import Client
         except Exception:
@@ -368,11 +373,11 @@ class ImportMaritimeForm(QWidget):
         dialog = Client()
         dialog.setWindowModality(Qt.ApplicationModal)
         dialog.saved.connect(lambda data: self._on_client_saved(data))
-        print("[pdf_1] ouverture Add_client")
+        print("[ImportMaritimeForm.add_client] ouverture Add_client (classe=Client)")
         dialog.show()
 
     def _on_client_saved(self, data: dict):
-        print(f"[pdf_1] _on_client_saved called with: {data}")
+        print(f"[ImportMaritimeForm._on_client_saved] Classe=ImportMaritimeForm, méthode=_on_client_saved, data={data}")
         name = data.get("nom")
         # refresh et sélectionne le client ajouté (ou clear si deleted)
         self.load_partners()
@@ -385,6 +390,7 @@ class ImportMaritimeForm(QWidget):
 
     def add_transitaire(self):
         # ouvrir le formulaire Add_transitaire DANS une QDialog modale
+        print("[ImportMaritimeForm.add_transitaire] Classe=ImportMaritimeForm, méthode=add_transitaire, ouvre=Add_transitaire.Transitaire dans QDialog")
         try:
             from Add_transitaire import Transitaire
         except Exception:
@@ -401,7 +407,7 @@ class ImportMaritimeForm(QWidget):
         v.addWidget(btns)
 
         def on_save():
-            print("[pdf_1] save clicked in dialog -> widget.save_transitaire()")
+            print("[ImportMaritimeForm.add_transitaire] bouton Save du dialog -> appel Transitaire.save_transitaire()")
             widget.save_transitaire()
 
         btns.accepted.connect(on_save)
@@ -409,7 +415,7 @@ class ImportMaritimeForm(QWidget):
 
         # quand le widget émet saved, on rafraîchit et on ferme le dialog
         def _on_saved_and_close(data):
-            print(f"[pdf_1] Add_transitaire dialog saved -> {data}")
+            print(f"[ImportMaritimeForm._on_transitaire_saved(dialog)] Classe=ImportMaritimeForm, data={data}")
             self._on_transitaire_saved(data)
             dlg.accept()
 
@@ -419,7 +425,7 @@ class ImportMaritimeForm(QWidget):
         dlg.exec_()
 
     def _on_transitaire_saved(self, data: dict):
-        print(f"[pdf_1] _on_transitaire_saved called with: {data}")
+        print(f"[ImportMaritimeForm._on_transitaire_saved] Classe=ImportMaritimeForm, méthode=_on_transitaire_saved, data={data}")
         name = data.get("nom")
         if not name:
             return
@@ -431,6 +437,7 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Infos entreprise =====
     def load_company_info(self):
+        print("[ImportMaritimeForm.load_company_info] Classe=ImportMaritimeForm, méthode=load_company_info, source=EntrepriseController.get")
         try:
             row = EntrepriseController.get(parent=self)
             if row:
@@ -445,6 +452,7 @@ class ImportMaritimeForm(QWidget):
 
     # ===== Génération PDF =====
     def generate_pdf(self):
+        print("[ImportMaritimeForm.generate_pdf] Classe=ImportMaritimeForm, méthode=generate_pdf, utilise=reportlab.canvas")
         try:
             folder = os.path.join(os.path.dirname(__file__), "pdfs")
             os.makedirs(folder, exist_ok=True)
@@ -532,7 +540,7 @@ class ImportMaritimeForm(QWidget):
             return
         name = item.text()
         data = item.data(Qt.UserRole) or {}
-        print(f"[pdf_1] context menu on transitaire: {name}, data={data}")
+        print(f"[ImportMaritimeForm.on_transitaire_context_menu] Classe=ImportMaritimeForm, méthode=on_transitaire_context_menu, transitaire={name}, data={data}")
         from PyQt5.QtWidgets import QMenu
         menu = QMenu()
         act_add = menu.addAction("Ajouter comme fournisseur")
@@ -546,7 +554,7 @@ class ImportMaritimeForm(QWidget):
         if not name:
             return
         data = item.data(Qt.UserRole) or {}
-        print(f"[pdf_1] double click transitaire -> add as fournisseur: {name}, data={data}")
+        print(f"[ImportMaritimeForm.add_transitaire_as_fournisseur] Classe=ImportMaritimeForm, double-clic transitaire -> créer fournisseur: {name}, data={data}")
         self._create_fournisseur_from_transitaire(name, data)
 
     def _create_fournisseur_from_transitaire(self, name: str, data: dict):
@@ -559,7 +567,7 @@ class ImportMaritimeForm(QWidget):
             return
         try:
             FournisseurController.save(name.strip(), adr, parent=self)
-            print(f"[pdf_1] created/updated fournisseur from transitaire: {name!r}")
+            print(f"[ImportMaritimeForm._create_fournisseur_from_transitaire] Classe=ImportMaritimeForm, fournisseur créé/mis à jour depuis transitaire: {name!r}")
             QMessageBox.information(self, "Succès", f"Fournisseur '{name}' ajouté / mis à jour.")
             self.load_partners()
             idx = self.fournisseur_combo.findText(name.strip())
@@ -568,7 +576,7 @@ class ImportMaritimeForm(QWidget):
                 addr = self.fournisseur_combo.itemData(idx, role=Qt.UserRole) or ""
                 self.adresse_fournisseur.setPlainText(addr)
         except Exception as exc:
-            print(f"[pdf_1] error creating fournisseur from transitaire: {exc}")
+            print(f"[ImportMaritimeForm._create_fournisseur_from_transitaire] Erreur création fournisseur depuis transitaire: {exc}")
             QMessageBox.warning(self, "Erreur", f"Impossible de créer fournisseur : {exc}")
         self.transitaire_list.itemDoubleClicked.connect(self.add_transitaire_as_fournisseur)
 

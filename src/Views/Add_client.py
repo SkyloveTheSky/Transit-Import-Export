@@ -68,6 +68,7 @@ class Client (QWidget):
 
     def load_data(self):
         """Charge les données des clients dans la liste via ClientController"""
+        print("[Client.load_data] Classe=Client, méthode=load_data, source=ClientController.get_all")
         self.list_clients.clear()
         try:
             rows = ClientController.get_all(parent=self)
@@ -79,6 +80,7 @@ class Client (QWidget):
             QMessageBox.warning(self, "Erreur", f"Impossible de charger les clients : {exc}")
 
     def on_select_client(self):
+        print("[Client.on_select_client] Classe=Client, méthode=on_select_client, action=remplir champs depuis la liste")
         items = self.list_clients.selectedItems()
         if not items:
             return
@@ -87,12 +89,14 @@ class Client (QWidget):
         self.adresse.setText(adresse)
 
     def clear_fields(self):
+        print("[Client.clear_fields] Classe=Client, méthode=clear_fields, action=vider les champs et la sélection")
         self.nom.clear()
         self.adresse.clear()
         self.list_clients.clearSelection()
 
     def delete_client(self):
         """Supprime le client sélectionné ou celui du champ 'nom'"""
+        print("[Client.delete_client] Classe=Client, méthode=delete_client, utilise=ClientController.delete")
         nom = self.nom.text().strip()
         if not nom:
             # try selected item
@@ -119,6 +123,7 @@ class Client (QWidget):
 
     def save_client(self):
         """Enregistre ou met à jour les données du client via ClientController"""
+        print("[Client.save_client] Classe=Client, méthode=save_client, utilise=ClientController.save")
         nom = self.nom.text().strip()
         adresse = self.adresse.text().strip()
 
