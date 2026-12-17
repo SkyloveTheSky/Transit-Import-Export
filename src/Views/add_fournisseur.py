@@ -1,16 +1,18 @@
 from PyQt5.QtWidgets import (
-    QWidget, QLabel, QLineEdit,
+    QDialog, QLabel, QLineEdit,
     QFormLayout, QVBoxLayout, QPushButton, QMessageBox
 )
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from utils.action_logger import connect
 import os
 import sys
 
 from controllers.fournisseur_controller import FournisseurController
 
-class Fournisseur(QWidget):
-    def __init__(self, nom_init: str = "", adresse_init: str = ""):
-        super().__init__()
+class Fournisseur(QDialog):
+    saved = pyqtSignal(dict)
+    def __init__(self, nom_init: str = "", adresse_init: str = "", parent=None):
+        super().__init__(parent)
 
         title = QLabel("Gestion des Fournisseurs")
         title.setAlignment(Qt.AlignLeft)
@@ -24,7 +26,7 @@ class Fournisseur(QWidget):
         form.addRow("Adresse", self.adresse)
 
         self.btn_save = QPushButton("ENREGISTRER")
-        self.btn_save.clicked.connect(self.save_fournisseur)
+        connect(self.btn_save.clicked, self.save_fournisseur)
 
         layout = QVBoxLayout()
         layout.addWidget(title)
@@ -68,5 +70,8 @@ class Fournisseur(QWidget):
         try:
             FournisseurController.save(nom, adresse, parent=self)
             QMessageBox.information(self, "Succès", "Données du fournisseur enregistrées avec succès.")
+            # Émettre le signal pour les consommateurs (ex: traitement.py)
+            self.saved.emit({"nom": nom})
+            self.accept()  # Fermer le dialogue avec le statut Accepted
         except Exception as exc:
-            QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")
+            QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")

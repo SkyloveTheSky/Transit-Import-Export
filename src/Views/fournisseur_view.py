@@ -3,4 +3,4 @@ try:
 except Exception:
     from src.Views.add_fournisseur import Fournisseur as FournisseurView
 
-__all__ = ["FournisseurView"]
+__all__ = ["FournisseurView"] 

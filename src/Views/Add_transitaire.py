@@ -1,18 +1,19 @@
 from PyQt5.QtWidgets import (
-    QWidget, QLabel, QLineEdit,
+    QDialog, QLabel, QLineEdit,
     QFormLayout, QVBoxLayout, QPushButton, QMessageBox
 )
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from utils.action_logger import connect
 import os
 import sys
 
 from controllers.transitaire_controller import TransitaireController
 
-class Transitaire(QWidget):
+class Transitaire(QDialog):
     saved = pyqtSignal(dict)
 
-    def __init__(self, nom: str = "", adresse: str = "", nif: str = "", stat: str = ""):
-        super().__init__()
+    def __init__(self, nom: str = "", adresse: str = "", nif: str = "", stat: str = "", parent=None):
+        super().__init__(parent)
 
         self._init_nom = nom
         self._init_adresse = adresse
@@ -35,7 +36,7 @@ class Transitaire(QWidget):
         form.addRow("STAT", self.stat)
 
         self.btn_save = QPushButton("ENREGISTRER")
-        self.btn_save.clicked.connect(self.save_transitaire)
+        connect(self.btn_save.clicked, self.save_transitaire)
 
         v = QVBoxLayout()
         v.addWidget(title)
@@ -73,7 +74,7 @@ class Transitaire(QWidget):
             print(f"[Add_transitaire] saved: nom={nom!r}, adresse={adresse!r}, nif={nif!r}, stat={stat!r}")
             QMessageBox.information(self, "Succès", "Transitaire ajouté / mis à jour.")
             self.saved.emit({"nom": nom})
-            self.close()
+            self.accept()  # Fermer le dialogue avec le statut Accepted
         except Exception as exc:
             print(f"[Add_transitaire] error saving transitaire: {exc}")
             QMessageBox.warning(self, "Erreur", f"Impossible d'ajouter transitaire : {exc}")

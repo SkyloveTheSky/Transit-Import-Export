@@ -1,19 +1,20 @@
 from PyQt5.QtWidgets import (
-    QWidget, QLabel, QLineEdit,
+    QDialog, QLabel, QLineEdit,
     QFormLayout, QVBoxLayout, QPushButton, QMessageBox,
     QHBoxLayout, QListWidget, QListWidgetItem
 )
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from utils.action_logger import connect
 import os
 import sys
 
 # Use the dedicated controller module
 from controllers.client_controller import ClientController
 
-class Client (QWidget):
+class Client(QDialog):
     saved = pyqtSignal(dict)
-    def __init__(self, nom_init: str = "", adresse_init: str = ""):
-        super().__init__()
+    def __init__(self, nom_init: str = "", adresse_init: str = "", parent=None):
+        super().__init__(parent)
 
         title = QLabel("Gestion des clients")
         title.setAlignment(Qt.AlignLeft)
@@ -27,20 +28,20 @@ class Client (QWidget):
         form.addRow("Adresse", self.adresse)
 
         self.btn_save = QPushButton("ENREGISTRER")
-        self.btn_save.clicked.connect(self.save_client)
+        connect(self.btn_save.clicked, self.save_client)
 
         # CRUD buttons / client list
         self.list_clients = QListWidget()
-        self.list_clients.itemSelectionChanged.connect(self.on_select_client)
+        connect(self.list_clients.itemSelectionChanged, self.on_select_client)
 
         self.btn_new = QPushButton("NOUVEAU")
-        self.btn_new.clicked.connect(self.clear_fields)
+        connect(self.btn_new.clicked, self.clear_fields)
         self.btn_delete = QPushButton("SUPPRIMER")
-        self.btn_delete.clicked.connect(self.delete_client)
+        connect(self.btn_delete.clicked, self.delete_client)
         self.btn_update = QPushButton("METTRE À JOUR")
-        self.btn_update.clicked.connect(self.save_client)
+        connect(self.btn_update.clicked, self.save_client)
         self.btn_refresh = QPushButton("RAFRAÎCHIR")
-        self.btn_refresh.clicked.connect(self.load_data)
+        connect(self.btn_refresh.clicked, self.load_data)
 
         btn_row = QHBoxLayout()
         btn_row.addWidget(self.btn_new)
@@ -136,6 +137,6 @@ class Client (QWidget):
             QMessageBox.information(self, "Succès", "Données du client enregistrées avec succès.")
             # émettre signal pour les consommateurs (ex: pdf_1) et rafraîchir
             self.saved.emit({"nom": nom})
-            self.load_data()
+            self.accept()  # Fermer le dialogue avec le statut Accepted
         except Exception as exc:
             QMessageBox.warning(self, "Erreur", f"Erreur lors de l'enregistrement : {exc}")
