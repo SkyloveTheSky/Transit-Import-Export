@@ -2,8 +2,9 @@ import sqlite3
 import os
 from typing import Optional, List
 from PyQt5.QtWidgets import QMessageBox
+from utils.paths import db_path
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Novation.db")
+DB_PATH = db_path()
 
 def get_connection(parent=None) -> Optional[sqlite3.Connection]:
     try:

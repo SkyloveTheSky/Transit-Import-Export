@@ -7,6 +7,8 @@ import json
 import os
 from typing import Dict, Optional
 
+from utils.paths import bundle_path
+
 class TranslationManager:
     """Gestionnaire centralisé des traductions"""
     
@@ -24,10 +26,7 @@ class TranslationManager:
     def _init_translations(self):
         """Charge les traductions depuis le fichier JSON"""
         try:
-            translations_file = os.path.join(
-                os.path.dirname(__file__), 
-                "translations.json"
-            )
+            translations_file = bundle_path("utils", "translations.json")
             if os.path.exists(translations_file):
                 with open(translations_file, 'r', encoding='utf-8') as f:
                     self._translations = json.load(f)

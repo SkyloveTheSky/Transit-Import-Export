@@ -19,3 +19,8 @@ src/database/db_config.txt
 .vscode/
 .idea/
 
+# Construction de IE.exe
+build/
+dist/
+release/
+

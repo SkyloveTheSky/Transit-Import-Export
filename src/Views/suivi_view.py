@@ -13,6 +13,7 @@ from database.database import (
     update_dossier_status, log_activity, fetch_activity, fetch_entreprise,
 )
 from utils.dossier_pdf_generator import DossierPDFGenerator
+from utils.paths import data_dir
 
 STATUTS = [
     ("", "Tous les statuts"),
@@ -241,9 +242,7 @@ class SuiviView(QWidget):
         if not data:
             self.status.setText("Dossier introuvable.")
             return
-        folder = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), "..", "..", "data", "pdf", dossier_no
-        ))
+        folder = os.path.join(data_dir(), "pdf", dossier_no)
         os.makedirs(folder, exist_ok=True)
         generator = DossierPDFGenerator(dossier_no, data.get("type_dossier") or "")
         chosen = [box.property("doc_key") for box in self.pdf_boxes if box.isChecked() and box.isVisible()]
@@ -274,7 +273,7 @@ class SuiviView(QWidget):
     def export_csv(self):
         if not self.rows:
             self.refresh()
-        folder = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "exports"))
+        folder = os.path.join(data_dir(), "exports")
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "dossiers.csv")
         with open(path, "w", newline="", encoding="utf-8-sig") as handle:

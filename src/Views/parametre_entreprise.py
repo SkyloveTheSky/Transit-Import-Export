@@ -10,6 +10,7 @@ import sys
 import shutil
 
 from controllers.entreprise_controller import EntrepriseController
+from utils.paths import data_dir
 
 class ParametreEntreprise(QWidget):
     def __init__(self):
@@ -117,7 +118,7 @@ class ParametreEntreprise(QWidget):
         logo_dest_path = None
         if self.logo_path:
             # Créer le dossier de destination pour les logos s'il n'existe pas
-            logo_folder = os.path.join(os.path.dirname(__file__), '../../data/logos')
+            logo_folder = os.path.join(data_dir(), "logos")
             os.makedirs(logo_folder, exist_ok=True)
             
             # Copier le logo dans le dossier de destination

@@ -1,7 +1,15 @@
 import sys
 import os
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+_log_handle = None
+if getattr(sys, "frozen", False):
+    _base = os.path.dirname(os.path.abspath(sys.executable))
+    os.chdir(_base)
+    _log_handle = open(os.path.join(_base, "IE.log"), "a", encoding="utf-8", buffering=1)
+    sys.stdout = _log_handle
+    sys.stderr = _log_handle
+else:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
