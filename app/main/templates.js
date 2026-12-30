@@ -247,7 +247,7 @@ function otCadExport(x) {
 function attestation(x) {
   const { d, s } = x;
   const text = e(s.texteAttestation || C.DEFAULT_SETTINGS.texteAttestation)
-    .replace(/\{consignee\}/g, e(d.consignee || s.nom)).replace(/\{societe\}/g, e(s.nom)).replace(/\n/g, '<br>');
+    .replace(/\{consignee\}/g, () => e(d.consignee || s.nom)).replace(/\{societe\}/g, () => e(s.nom)).replace(/\n/g, '<br>');
   const rows = d.partenaires.map((p) => {
     const invs = d.factures.filter((f) => f.partenaire === p.id || (!d.partenaires.some((q) => q.id === f.partenaire) && p === d.partenaires[0]));
     const tot = {};

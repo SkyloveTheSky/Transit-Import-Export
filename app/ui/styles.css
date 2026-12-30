@@ -19,6 +19,7 @@ p { margin: 0 0 10px; }
 aside { background: var(--side); color: #c5cee0; display: flex; flex-direction: column; padding: 18px 12px; min-height: 0; }
 .brand { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 19px; font-weight: 700; padding: 0 8px 22px; }
 .mark { width: 34px; height: 34px; border-radius: 9px; background: var(--pri); display: grid; place-items: center; }
+.mark img { width: 22px; height: 22px; filter: invert(1); }
 aside nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
 aside nav button { display: flex; align-items: center; gap: 11px; border: 0; background: none; color: inherit; font: inherit; padding: 10px 12px; border-radius: 8px; cursor: pointer; text-align: left; }
 aside nav button:hover { background: #1c2a4b; color: #fff; }
@@ -53,6 +54,7 @@ main { overflow: auto; padding: 24px 28px 40px; min-width: 0; }
 /* Contrôles */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: inherit; font-weight: 550; padding: 7px 13px; border-radius: 8px; border: 1px solid var(--line2); background: #fff; color: var(--ink); cursor: pointer; white-space: nowrap; }
 .btn:hover { background: #f5f7fb; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn[data-busy] { opacity: .6; cursor: progress; }
 .btn.primary { background: var(--pri); border-color: var(--pri); color: #fff; } .btn.primary:hover { background: var(--pri-d); }
 .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
@@ -70,6 +72,11 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--pri); marg
 input[type=color] { height: 36px; padding: 3px; }
 input.num { text-align: right; font-variant-numeric: tabular-nums; }
 textarea { resize: vertical; }
+input.invalid, select.invalid, textarea.invalid { border-color: var(--red); background: #fff5f5; }
+.field small.err { color: var(--red); }
+.errbox { background: #fdecec; border: 1px solid #f1b8ba; color: #8f1d22; padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
+.errbox ul { margin: 4px 0 0; padding-left: 18px; }
+.errbox a { color: inherit; cursor: pointer; text-decoration: underline; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset:disabled input, fieldset:disabled select, fieldset:disabled textarea { background: #f7f8fb; color: #344054; }
 .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

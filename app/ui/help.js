@@ -13,6 +13,12 @@ const HELP = [
     "Les champs marqués « Auto » sont calculés à partir des autres données si vous les laissez vides.",
     "Enregistrez avec le bouton Enregistrer ou Ctrl+S.",
   ]],
+  ['Contrôle de la saisie', [
+    "Pour enregistrer un dossier, la date d'ouverture et le nom d'au moins un fournisseur ou client sont obligatoires. Chaque article doit avoir une désignation, une quantité, une unité et une devise.",
+    "Les quantités, poids et montants doivent être des nombres positifs. Le poids net ne peut pas dépasser le poids brut et les dates de transport doivent se suivre.",
+    "En cas d'erreur, le champ concerné est encadré en rouge. Cliquez sur un message de la liste pour y accéder.",
+    "L'aperçu d'un document est toujours disponible. Sa génération et son impression demandent les informations de l'entreprise et les données propres au document.",
+  ]],
   ['Saisir les marchandises', [
     "Dans l'onglet Marchandises, cochez les régimes puis ajoutez les articles. Saisissez la quantité et le prix unitaire pour obtenir le total, ou la quantité et le total pour obtenir le prix unitaire.",
     "Le bouton Coller depuis Excel importe plusieurs lignes d'un coup, dans l'ordre : désignation, nomenclature, quantité, unité, prix unitaire, prix total, devise.",

@@ -10,6 +10,7 @@ async function formView(main, params) {
   const editable = can('write') && !d.archive;
   const next = d.id ? '' : await api('dossiers.next', d.type);
   let dirty = false;
+  let errors = [];
   let tab = params.tab || 'general';
 
   const head = h('div', { class: 'form-head' });
@@ -38,7 +39,7 @@ async function formView(main, params) {
         if (key === 'id') continue;
         obj[key] = hit[key] || '';
         const inp = box.querySelector(`.grid [data-k="${key}"]`);
-        if (inp) inp.value = obj[key];
+        if (inp) { inp.value = obj[key]; clearError(inp); }
       }
       if (k !== 'transitaire' && !d.pays && hit.pays) {
         d.pays = hit.pays;
@@ -140,28 +141,42 @@ async function formView(main, params) {
                 h('td', { class: 'w80' }, j ? I(j, 'nb', `Nombre ${n}`, { type: 'num' }) : ''), h('td', { class: 'w80' }, j ? I(j, 'original', `Original ${n}`, { type: 'checkbox' }) : ''));
             }))),
           editable ? h('div', { class: 'inline gap-top' }, input(custom, 'v', { placeholder: 'Autre document…', label: 'Autre document' }),
-            btn('Ajouter', () => { const n = custom.v.trim().toUpperCase(); if (n && !jointNames.includes(n)) { d.joints.push({ nom: n, nb: '1', original: true }); touch(); renderBody(); } }, { icon: 'plus', kind: 'soft' })) : null)),
+            btn('Ajouter', () => { const n = custom.v.trim().toUpperCase(); if (!n) throw new Error('Saisissez le nom du document.'); if (jointNames.includes(n)) throw new Error('Ce document figure déjà dans la liste.'); { d.joints.push({ nom: n, nb: '1', original: true }); touch(); renderBody(); } }, { icon: 'plus', kind: 'soft' })) : null)),
     ];
   }
 
   /* ---------- Marchandises ---------- */
   function pasteArticles() {
     const o = { txt: '' };
+    const area = input(o, 'txt', { type: 'textarea', rows: 12, label: 'Lignes à coller' });
+    area.maxLength = 500000;
     modal('Coller depuis Excel', h('div', {},
       h('p', { class: 'muted' }, 'Copiez des lignes dans Excel dans cet ordre : Désignation, Nomenclature, Quantité, Unité, Prix unitaire, Prix total, Devise.'),
-      input(o, 'txt', { type: 'textarea', rows: 12, label: 'Lignes à coller' })), [
+      area), [
       { label: 'Annuler', fn: () => {} },
       { label: 'Importer', kind: 'primary', fn: () => {
-        let n = 0;
-        for (const line of o.txt.split(/\r?\n/)) {
-          const c = line.split('\t').map((s) => s.trim());
-          if (c.length < 3 || !c[0] || (c[2] && !/\d/.test(c[2]))) continue;
-          const a = C.newArticle(d);
+        const added = [];
+        const tmp = { ...d, articles: [...d.articles] };
+        o.txt.split(/\r?\n/).forEach((line, i) => {
+          if (!line.trim()) return;
+          const c = line.split('\t').map((s, j) => (j >= 4 && j <= 5 ? s.replace(/[$€£]|\b(USD|EUR|MGA)\b/gi, '') : s).trim());
+          if (i === 0 && c[2] && !/\d/.test(c[2])) return; // ligne d'en-tête
+          const bad = (m) => { throw new Error(`Ligne ${i + 1} : ${m}`); };
+          if (c.length < 3) bad('au moins 3 colonnes sont attendues.');
+          if (!c[0]) bad('désignation manquante.');
+          for (const [j, r, l] of [[1, 'hs', 'nomenclature'], [2, 'pos', 'quantité'], [4, 'num', 'prix unitaire'], [5, 'num', 'prix total']]) {
+            if (j === 2 && !c[2]) bad('quantité manquante.');
+            const m = c[j] && V.R[r](c[j]); if (m) bad(`${l} — ${m}`);
+          }
+          const a = C.newArticle(tmp);
           Object.assign(a, { designation: c[0], nomenclature: c[1], qte: c[2], unite: (c[3] || a.unite).toUpperCase(), pu: c[4] || '', total: c[5] || '', devise: (c[6] || a.devise).toUpperCase() });
-          if (!a.total || !a.pu) C.calcArticle(a, a.pu ? 'pu' : 'total');
-          d.articles.push(a); n++;
-        }
+          const m = V.R.unit(a.unite) || V.R.cur(a.devise); if (m) bad(m);
+          if (!a.total || !a.pu) C.calcArticle(a, a.pu ? 'pu' : 'total'); else a.base = 'pu';
+          tmp.articles.push(a); added.push(a);
+        });
+        const n = added.length;
         if (!n) throw new Error('Aucune ligne reconnue.');
+        d.articles.push(...added);
         touch(); renderBody(); toast(`${n} article(s) ajouté(s).`);
       } },
     ]);
@@ -176,7 +191,7 @@ async function formView(main, params) {
     const calc = (a, key, label) => I(a, key, label, { type: 'num', onChange: (v, el) => {
       C.calcArticle(a, key);
       const tr = el.closest('tr');
-      for (const k of ['pu', 'total']) if (k !== key) tr.querySelector(`[data-k="${k}"]`).value = a[k];
+      for (const k of ['pu', 'total']) if (k !== key) { const o = tr.querySelector(`[data-k="${k}"]`); if (o.value !== a[k]) { o.value = a[k]; clearError(o); } }
       refresh();
     } });
     const invOpts = d.factures.map((f, i) => [f.id, f.numero || `Facture ${i + 1}`]);
@@ -244,7 +259,7 @@ async function formView(main, params) {
             h('td', {}, I(i, 'parPiece', 'Quantité par pièce', { type: 'num', placeholder: 'Auto' })), h('td', {}, I(i, 'article', 'Référence spécifique')), h('td', {}, I(i, 'obs', 'Observations'))))))) : null,
       h('div', { class: 'cols' },
         card('Annexe II — produits finis', grid(
-          F(`Prix départ usine (${cur})`, 'prixUsine', { ...n, span: 2, placeholder: `Auto : ${C.fmt(C.sum(d.articles, (a) => a.total))}` }),
+          F(`Prix départ usine (${cur})`, 'prixUsine', { ...n, span: 2, placeholder: `Auto : ${C.fmt(C.exWorks({ ...d, prixUsine: '' }))}` }),
           F(`Valeur en douane (${cur})`, 'valeurDouane', { ...n, span: 2, placeholder: 'Auto : prix départ usine' }),
           F('Bureau de douane', 'bureau', { span: 4 }))),
         card('Fiche de production', grid(
@@ -291,7 +306,7 @@ async function formView(main, params) {
   /* ---------- Suivi ---------- */
   function follow() {
     const hist = h('div', {});
-    if (d.id) api('history.list', { dossierId: d.id }).then((r) => hist.replaceChildren(historyTable(r)));
+    if (d.id) api('history.list', { dossierId: d.id }).then((r) => hist.replaceChildren(historyTable(r)), (e) => hist.replaceChildren(empty(e.message)));
     else hist.append(empty("L'historique apparaîtra après l'enregistrement."));
     return [
       card('Traitement', grid(F('Début du traitement', 'debutTraitement', { type: 'date' }), F('Dossier manquant', 'manquant', { span: 3 })), many(d.traitement, L.traitement)),
@@ -305,15 +320,34 @@ async function formView(main, params) {
     if (!saving) saving = doSave(silent).finally(() => { saving = null; });
     return saving;
   }
+  const target = (er) => (!er.list ? d : d[er.list].find((o) => (er.list === 'joints' ? o.nom : o.id) === er.id));
+  function reject(list) {
+    errors = list;
+    if (!list.some((er) => er.tab === tab)) { tab = list[0].tab; main.scrollTop = 0; }
+    renderBody(true);
+    showErrors(body, errors, target);
+  }
   async function doSave(silent) {
-    const r = await api('dossiers.save', d);
+    let r;
+    try {
+      V.check(V.dossier(V.clean(d)));
+      r = await api('dossiers.save', d);
+    } catch (e) { if (e.errors && e.errors.length) reject(e.errors); throw e; }
+    errors = [];
+    const box = body.querySelector('.errbox'); if (box) box.remove();
+    body.querySelectorAll('.invalid').forEach(clearError);
     // Les tableaux restent liés aux champs affichés : on ne reprend que les valeurs simples.
-    for (const [k, v] of Object.entries(r)) if (!Array.isArray(v)) d[k] = v;
-    const num = body.querySelector('fieldset > .card:first-child [data-k="numero"]');
-    if (num) num.value = d.numero;
+    for (const [k, v] of Object.entries(r)) {
+      if (!Array.isArray(v)) d[k] = v;
+      else v.forEach((row, i) => { if (V.isObj(row) && d[k][i]) Object.assign(d[k][i], row); });
+    }
+    for (const el of body.querySelectorAll('fieldset [data-k]')) {
+      const o = BOUND.get(el);
+      if (o && el.type !== 'checkbox' && el.tagName !== 'SELECT') el.value = o[el.dataset.k] ?? '';
+    }
     dirty = false; state.textContent = '';
     renderHead();
-    await loadPartners();
+    await loadPartners().catch(() => {});
     if (!silent) toast(`Dossier ${d.numero} enregistré.`);
     return d.id;
   }
@@ -340,12 +374,18 @@ async function formView(main, params) {
   }
 
   const TABS = { general: ['Général', general], articles: ['Marchandises', articles], ...(exp ? { intrants: ['Intrants', inputs] } : {}), transit: ['Ordres de transit', transit], suivi: ['Suivi', follow], docs: ['Documents', () => docsPanel(d, getId)] };
-  function renderBody() {
+  if (!TABS[tab]) tab = 'general';
+  function renderBody(keep) {
     const y = main.scrollTop;
+    if (errors.length && !keep) { try { errors = V.dossier(V.clean(d)); } catch (e) { errors = []; } }
     nav.replaceChildren(tabs(Object.entries(TABS).map(([k, v]) => [k, v[0]]), tab, (k) => { tab = k; main.scrollTop = 0; renderBody(); }));
     const content = TABS[tab][1]();
-    body.replaceChildren(tab === 'docs' ? content : h('fieldset', { disabled: !editable }, content));
+    const box = errors.length && tab !== 'docs' ? h('div', { class: 'errbox', role: 'alert' }, h('b', {}, `${errors.length} erreur(s) à corriger avant d'enregistrer`),
+      h('ul', {}, errors.slice(0, 8).map((er) => h('li', {}, h('a', { onclick: () => { tab = er.tab; renderBody(); showErrors(body, [er, ...errors], target); } }, `${er.label}${er.row ? ' (ligne ' + er.row + ')' : ''}`), ` : ${er.msg}`))),
+      errors.length > 8 ? h('div', {}, `… et ${errors.length - 8} autre(s).`) : null) : '';
+    body.replaceChildren(box, tab === 'docs' ? content : h('fieldset', { disabled: !editable }, content));
     main.scrollTop = y;
+    if (errors.length) showErrors(body, errors, target, !keep);
   }
 
   S.leave = async () => !dirty || confirmBox('Des modifications ne sont pas enregistrées. Quitter ce dossier ?', 'Quitter', 'danger');

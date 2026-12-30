@@ -131,3 +131,52 @@ test('droits, recherche et sauvegardes', async (t) => {
   await assert.rejects(api('dossiers.list'));
   await assert.rejects(api('auth.login', 'agent', 'secret2'));
 });
+
+test('règles de saisie', () => {
+  const V = require('../app/shared/validate');
+  for (const [s, n] of [['1 234,5', 1234.5], ['1.234,5', 1234.5], ['1,234,567', 1234567], [',5', 0.5]]) assert.equal(C.parseNum(s), n);
+  for (const s of ['12abc', '1.2.3', '--1', 'Infinity', '']) assert.ok(isNaN(C.parseNum(s)), s);
+  assert.ok(V.R.date('2026-02-30')); assert.equal(V.R.date('2024-02-29'), '');
+  assert.ok(V.R.email('a@b')); assert.ok(V.R.phone('abc')); assert.equal(V.R.hs('5208.12.00'), '');
+
+  const keys = (type, fn) => { const d = sample(type); fn(d); return V.dossier(V.clean(d)).map((e) => e.key); };
+  for (const t of ['import', 'export']) for (const m of Object.keys(C.MODES)) assert.deepEqual(V.dossier(V.clean(sample(t, m))), []);
+  assert.deepEqual(V.dossier(V.clean(C.blank('import', 'maritime'))).map((e) => e.key), ['nom']);
+  assert.deepEqual(keys('import', (d) => { d.poidsNet = '99999'; }), ['poidsNet']);
+  assert.deepEqual(keys('import', (d) => { d.d2 = '2026-01-01'; }), ['d2']);
+  assert.deepEqual(keys('import', (d) => { d.articles[0].qte = '0'; d.articles[1].devise = 'US'; }), ['qte', 'devise']);
+  assert.deepEqual(keys('import', (d) => { d.refs.push({ ...d.refs[0], id: 'z' }); }), ['numero']);
+  assert.deepEqual(keys('import', (d) => { d.assurance = 'par'; }), ['assurePar']);
+  assert.deepEqual(keys('export', (d) => { d.intrants[0].qte = '16000'; }), ['qte']);
+  assert.deepEqual(keys('import', (d) => { d.mode = 'aerien'; d.conteneurs[0].poids = 'x'; }), []);
+  assert.throws(() => V.clean({ ...sample('import'), articles: 'x' }));
+  assert.equal(V.clean({ ...sample('import'), pirate: 1 }).pirate, undefined);
+  assert.ok(V.user({ identifiant: 'abc', role: 'toString', password: 'secret1' }).length);
+  assert.ok(V.document(sample('import'), 'couverture', {}));
+});
+
+test('gestion des erreurs', async (t) => {
+  const { describe } = require('../app/main/errors');
+  const { createService: make } = require('../app/main/service');
+  const { store } = setup(t);
+  store.ensureAdmin(); store.saveSettings(settings);
+  let n = 0;
+  const call = make(store, { toPdf: async () => { if (++n === 2) throw new TypeError('interne'); return Buffer.from('x'); } });
+  const api = (m, ...a) => call(m, a);
+  await api('auth.login', 'admin', DEFAULT_ADMIN.password);
+  const d = await api('dossiers.save', { ...sample('import'), otNumero: 'OT-A' });
+  await assert.rejects(api('docs.generate', d.id, ['couverture', 'annexe1']), (e) => describe(e).log && !describe(e).error.includes('interne'));
+  assert.equal(store.listDocuments(d.id).length, 0);
+  await assert.rejects(api('dossiers.save', { ...sample('import'), otNumero: 'ot-a' }), (e) => e.errors[0].key === 'otNumero');
+  await assert.rejects(api('docs.print', d.id, 'couverture', 99));
+  await assert.rejects(api('dossiers.get', '1 OR 1'));
+  await assert.rejects(api('dossiers.save', null));
+  await assert.rejects(api('constructor'));
+  await assert.rejects(api('backup.restore', '../transit.db'));
+  await assert.rejects(api('export.listXlsx', { q: '%' }), /Aucun dossier/);
+  const [doc] = await api('docs.generate', d.id, ['couverture']);
+  fs.rmSync(store.docPath(doc));
+  await assert.rejects(api('docs.read', doc.id), /introuvable/);
+  assert.match(describe({ code: 'EBUSY' }).error, /autre programme/);
+  assert.throws(() => store.run('INSERT INTO counters VALUES (1,1),(1,2)'), (e) => /conflit/.test(describe(e).error));
+});

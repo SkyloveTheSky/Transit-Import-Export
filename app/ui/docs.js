@@ -10,20 +10,14 @@ async function previewPdf(title, loader, download) {
   ], { size: 'large', onClose: () => URL.revokeObjectURL(url) });
 }
 
-function docWarning(d, key) {
-  if (key === 'annexe6' && !C.annexe6Lines(d).length) return "Aucun article coché pour l'Annexe VI.";
-  if ((key === 'annexe2' || key === 'production') && !d.intrants.length) return 'Aucun intrant saisi.';
-  if (key === 'annexe1' && !d.articles.length) return 'Aucun article saisi.';
-  if (key.startsWith('ot_') && !d.transitaires.length) return 'Aucun transitaire choisi.';
-  return '';
-}
+const docWarning = (d, key) => V.document(d, key, S.settings);
 
 // getId : enregistre si besoin et renvoie l'identifiant du dossier.
 function docsPanel(d, getId) {
   const wrapEl = h('div', {});
   const chosen = new Set(C.DOCS[d.type].filter((k) => !docWarning(d, k.key)).map((k) => k.key));
   const hist = h('div', {});
-  const writable = can('write');
+  const writable = can('write') && !d.archive;
 
   async function loadHist() {
     if (!d.id) { hist.replaceChildren(empty('Aucun document généré.')); return; }
@@ -46,12 +40,15 @@ function docsPanel(d, getId) {
   const rows = C.DOCS[d.type].map((k) => {
     const copies = h('input', { type: 'number', min: 1, max: 50, value: k.copies, class: 'copies', 'aria-label': `Exemplaires ${k.label}` });
     const warn = docWarning(d, k.key);
-    return h('div', { class: 'doc-row' },
+    const row = h('div', { class: 'doc-row' },
       writable ? check(k.label, chosen.has(k.key), (on) => (on ? chosen.add(k.key) : chosen.delete(k.key))) : h('span', {}, k.label),
       h('span', { class: 'warn-text' }, warn),
       btn('Aperçu', async () => { const id = await getId(); await previewPdf(k.label, () => api('docs.preview', id, k.key), () => api('docs.savePreview', id, k.key)); }, { icon: 'eye' }),
-      writable ? btn('Générer', () => generate([k.key]), { icon: 'file' }) : null,
-      h('div', { class: 'inline' }, copies, btn('Imprimer', async () => { if (await api('docs.print', await getId(), k.key, copies.value)) toast('Document envoyé à l’imprimante.'); }, { icon: 'print' })));
+      writable ? btn('Générer', () => generate([k.key]), { icon: 'file', disabled: !!warn }) : null,
+      h('div', { class: 'inline' }, copies, btn('Imprimer', async () => { const m = V.R.range(1, 50)(copies.value); if (m) { markError(copies, m); throw new Error(`Exemplaires : ${m}`); } clearError(copies); if (await api('docs.print', await getId(), k.key, copies.value)) toast('Document envoyé à l’imprimante.'); }, { icon: 'print', disabled: !!warn })));
+    const cb = row.querySelector('input[type=checkbox]');
+    if (cb && warn) cb.disabled = true;
+    return row;
   });
 
   wrapEl.append(
@@ -59,8 +56,8 @@ function docsPanel(d, getId) {
     card('Générer les documents', h('div', { class: 'doc-list' }, rows),
       h('div', { class: 'actions end' },
         btn('Exporter en Excel', async () => savedToast(await api('export.dossierXlsx', await getId())), { icon: 'sheet' }),
-        writable ? btn('Générer la sélection', () => generate([...chosen]), { icon: 'file', kind: 'primary' }) : null)),
+        writable ? btn('Générer la sélection', () => generate([...chosen]), { icon: 'file', kind: 'primary', disabled: !chosen.size }) : null)),
     card('Documents archivés', hist));
-  loadHist();
+  loadHist().catch((e) => hist.replaceChildren(empty(e.message)));
   return wrapEl;
 }

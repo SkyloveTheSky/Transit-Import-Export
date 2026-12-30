@@ -112,17 +112,19 @@
   };
 
   /* ---------- nombres et dates ---------- */
-  function num(v) {
-    if (typeof v === 'number') return isFinite(v) ? v : 0;
-    if (v === null || v === undefined) return 0;
-    let s = String(v).replace(/[\s\u00a0\u202f]/g, '');
-    if (!s) return 0;
-    if (s.includes(',') && s.includes('.')) {
-      s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
-    } else s = s.replace(',', '.');
-    const n = parseFloat(s);
-    return isFinite(n) ? n : 0;
+  // Lecture stricte : renvoie NaN si la saisie n'est pas un nombre.
+  function parseNum(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (typeof v !== 'string') return NaN;
+    let s = v.replace(/[\s\u00a0\u202f]/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+,\d*$/.test(s) || /^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d{1,3}(,\d{3})+\.\d*$/.test(s) || /^-?\d{1,3}(,\d{3}){2,}$/.test(s)) s = s.replace(/,/g, '');
+    else s = s.replace(',', '.');
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
+    const n = Number(s);
+    return isFinite(n) ? n : NaN;
   }
+  function num(v) { const n = parseNum(v); return isNaN(n) ? 0 : n; }
   const filled = (v) => v !== null && v !== undefined && String(v).trim() !== '';
   const round = (n, d = 2) => { const f = Math.pow(10, d); return Math.round((n + Number.EPSILON) * f) / f; };
   function fmt(v, d = 2, max) {
@@ -149,6 +151,7 @@
   // `changed` : champ modifié. Le dernier prix saisi (pu ou total) sert de base.
   function calcArticle(a, changed) {
     const q = num(a.qte);
+    if (filled(a[changed]) && isNaN(parseNum(a[changed]))) return a;
     if (changed === 'pu') a.base = 'pu';
     if (changed === 'total') a.base = 'total';
     const base = a.base || (filled(a.pu) ? 'pu' : 'total');
@@ -190,16 +193,18 @@
     return out;
   }
   const valueText = (t) => Object.entries(t).filter(([, v]) => v).map(([c, v]) => `${fmt(v)} ${c}`.trim()).join(' + ');
-  const mainCurrency = (d) => Object.keys(dossierValue(d))[0] || (d.articles[0] && d.articles[0].devise) || 'USD';
+  const mainCurrency = (d) => (Object.entries(dossierValue(d)).find(([, v]) => v) || [])[0] || (d.articles[0] && d.articles[0].devise) || 'USD';
 
   function containersSummary(d) {
+    if (d.mode === 'aerien') return '';
     if (filled(d.tcNombre)) return `${pad2(d.tcNombre)} x ${d.tcType || ''}`.trim();
     const g = {};
     for (const c of d.conteneurs) if (c.numero || c.type) g[c.type || ''] = (g[c.type || ''] || 0) + 1;
     return Object.entries(g).map(([t, n]) => `${pad2(n)} x ${t}`.trim()).join(' + ');
   }
-  function grossWeight(d) { return filled(d.poidsBrut) ? num(d.poidsBrut) : sum(d.conteneurs, (c) => c.poids); }
-  function volume(d) { return filled(d.volume) ? num(d.volume) : sum(d.conteneurs, (c) => c.volume); }
+  const fromTc = (d, k) => (d.mode === 'aerien' ? 0 : sum(d.conteneurs, (c) => c[k]));
+  function grossWeight(d) { return filled(d.poidsBrut) ? num(d.poidsBrut) : fromTc(d, 'poids'); }
+  function volume(d) { return filled(d.volume) ? num(d.volume) : fromTc(d, 'volume'); }
   const weightText = (d, v) => (v ? `${qty(v)} ${d.unitePoids || 'KGS'}` : '');
   const volumeText = (d) => (volume(d) ? `${qty(volume(d))} m³` : '');
   const packagesText = (d) => (filled(d.colis) ? `${qty(d.colis)} ${d.uniteColis || ''}`.trim() : '');
@@ -213,7 +218,7 @@
   function articleRegime(d, a) { return a.regime || mainRegime(d); }
 
   function inputRemaining(i) { return round(num(i.entree) - num(i.consomme) - num(i.qte), 4); }
-  function exWorks(d) { return filled(d.prixUsine) ? num(d.prixUsine) : round(sum(d.articles, (a) => a.total), 2); }
+  function exWorks(d) { return filled(d.prixUsine) ? num(d.prixUsine) : (dossierValue(d)[mainCurrency(d)] || 0); }
   function customsValue(d) { return filled(d.valeurDouane) ? num(d.valeurDouane) : exWorks(d); }
   function inputShare(d, i) { const base = exWorks(d); return base ? (num(i.fob) / base) * 100 : 0; }
   function productionTotals(d) {
@@ -333,6 +338,7 @@
   }
 
   function can(role, action) {
+    if (!Object.prototype.hasOwnProperty.call(ROLES, role)) return false;
     if (role === 'admin') return true;
     if (action === 'read') return !!ROLES[role];
     if (action === 'write') return role === 'user';
@@ -342,7 +348,7 @@
   return {
     ROLES, STATUTS, MODES, UNITS, CURRENCIES, TC_TYPES, DOCS, LISTS, DEFAULT_SETTINGS,
     countries, countryCode, services, joints, dates, refLabel,
-    num, filled, round, fmt, qty, pad2, today, fdate, longDate, uid,
+    parseNum, num, filled, round, fmt, qty, pad2, today, fdate, longDate, uid,
     calcArticle, sum, totalsByCurrency, invoiceAmount, invoiceCurrency, dossierValue, valueText, mainCurrency,
     containersSummary, grossWeight, volume, weightText, volumeText, packagesText, goodsText, partnersText,
     refsText, invoicesText, vesselText, dauFor, mainRegime, articleRegime,

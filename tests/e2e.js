@@ -107,15 +107,16 @@ async function fillAll() {
   // Saisit une valeur dans chaque champ visible de l'onglet.
   return run(() => {
     let n = 0;
-    for (const e of document.querySelectorAll('main fieldset input, main fieldset textarea, main fieldset select')) {
+    const all = [...document.querySelectorAll('main fieldset input, main fieldset textarea, main fieldset select')];
+    for (const e of [...all.filter((x) => x.type !== 'checkbox'), ...all.filter((x) => x.type === 'checkbox')]) {
       if (!e.isConnected) continue;
       if (e.type === 'checkbox') { if (!e.checked && !/^(IM|EX)\d/.test(e.parentElement.textContent)) e.click(); n++; continue; }
-      if (['mode', 'numero', 'categorie', 'facture'].includes(e.dataset.k) || !e.dataset.k || e.dataset.k === 'v') continue;
+      if (['mode', 'numero', 'otNumero', 'categorie', 'facture'].includes(e.dataset.k) || !e.dataset.k || e.dataset.k === 'v') continue;
       if (e.value) continue;
       if (e.tagName === 'SELECT') e.selectedIndex = 1;
       else if (e.type === 'date') e.value = '2026-12-15';
-      else if (e.classList.contains('num')) e.value = '12,5';
-      else e.value = e.dataset.k === 'pays' ? 'Chine' : e.dataset.k === 'devise' ? 'USD' : `Val ${e.dataset.k}`;
+      else if (e.classList.contains('num')) e.value = { entree: '100', consomme: '10', poidsNet: '10', tcNombre: '2' }[e.dataset.k] || '12';
+      else e.value = { pays: 'Chine', devise: 'USD', email: 'a@example.com', telephone: '034 00 000 00', fax: '020 22 000 00', nomenclature: '52081200', regime: 'IM5' }[e.dataset.k] || `Val ${e.dataset.k} ${++n}`;
       e.dispatchEvent(new Event('input', { bubbles: true }));
       e.dispatchEvent(new Event('change', { bubbles: true }));
       n++;
@@ -131,6 +132,8 @@ async function scenario() {
 
   await step('connexion avec le compte administrateur initial', async () => {
     await sees('Se connecter');
+    await until('logo', () => js("document.querySelector('.mark img').naturalWidth > 0"));
+    await shot('login');
     await set('Identifiant', 'admin'); await set('Mot de passe', 'mauvais'); await click('Se connecter');
     await sees('Identifiant ou mot de passe incorrect.');
     await login(DEFAULT_ADMIN.identifiant, DEFAULT_ADMIN.password);
@@ -148,6 +151,8 @@ async function scenario() {
 
   await step("paramètres de l'entreprise, logo et signature", async () => {
     await click('Configurer'); await title('Paramétrage');
+    await set('Préfixe Export', 'SI'); await click('Enregistrer les paramètres'); await sees('Doit être différent');
+    await set('Préfixe Export', 'SE');
     await set('Raison sociale', 'SOCIETE TEST'); await set('Adresse', 'Lot 1'); await set('NIF', '123'); await set('STAT', '456');
     await set('Nom du responsable', 'Resp Test'); await set('Qualité', 'Gérant'); await set('Couleur des documents', '#aa0000');
     await set('Pied de page', 'Pied de page test');
@@ -187,9 +192,12 @@ async function scenario() {
   await step('création complète d’un dossier Import', async () => {
     await nav('import', 'Dossiers Import');
     await click('Nouveau dossier'); await click('Maritime'); await title('Nouveau dossier Import');
+    await click('Enregistrer'); await sees('à corriger avant');
+    await shot('errors');
     await set('Fournisseur — nom', 'fournisseur a');
     assert.equal(await val('Adresse'), 'Rue A');
     assert.equal(await val("Pays de provenance / d'origine"), 'Chine');
+    await set('N° facture', 'F-001');
     await click('Ajouter une facture'); await click('Ajouter un fournisseur'); await click('Ajouter un BL');
     await click('Ajouter un conteneur'); await click('Ajouter un conteneur'); await click('Ajouter un transitaire');
     await set('Transitaire — nom', 'TRANSIT A');
@@ -241,7 +249,9 @@ async function scenario() {
     await fillAll();
     await click('Marchandises'); await tick('EX3'); await click('Ajouter un article'); await fillAll();
     await click('Intrants'); await click('Ajouter un intrant'); await click('Ajouter un intrant'); await fillAll();
-    await set('Catégorie', 'local', 1); await sees('-12,50');
+    await set('Catégorie', 'local', 1); await sees('78,00');
+    await set('Qté à imputer', '500'); await click('Enregistrer'); await sees('Dépasse la quantité disponible.');
+    await set('Qté à imputer', '12');
     await shot('intrants');
     await click('Ordres de transit'); await fillAll();
     await click('Suivi'); await fillAll();
@@ -312,6 +322,7 @@ async function scenario() {
     await set('Client / Fournisseur', 'FOURNISSEUR A'); await until('2 lignes', async () => (await rows()) === 2);
     await set('N° de dossier', 'SI-003'); await until('1 ligne', async () => (await rows()) === 1);
     await set('Ouvert du', '2099-01-01'); await sees('Aucun dossier trouvé.');
+    await set('au', '2000-01-01'); await sees('La date de début doit précéder');
     await click('Historique des actions');
     await set("Rechercher dans l'historique", 'Archivage'); await until('filtre historique', () => js("document.querySelector('main tbody') && !document.querySelector('main tbody').innerText.includes('Connexion')"));
     await run(() => document.querySelector('main tbody tr').click()); await sees('Historique du dossier');
@@ -360,6 +371,26 @@ async function scenario() {
     assert.equal((await api('dossiers.list')).length, 3);
     await run(() => go('param', { tab: 'bak' }));
     await click('Restaurer', 0); await click('Restaurer'); await sees('Se connecter');
+  });
+
+  await step('erreurs de saisie et erreurs techniques', async () => {
+    await login('admin', PW);
+    await run((id) => go('dossier', { id, tab: 'articles' }), impId);
+    await set('Quantité', 'abc'); await click('Documents'); await click('Aperçu', 0);
+    await sees('Saisissez un nombre valide.');
+    assert.equal(await run(() => T.find('Quantité').classList.contains('invalid')), true);
+    await set('Quantité', '10'); await click('Enregistrer'); await sees('enregistré.');
+    await click('Coller depuis Excel'); await set('Lignes à coller', 'X\t5208\t-3'); await click('Importer'); await sees('Ligne 1');
+    await click('Annuler'); await noModal();
+    await click('Documents');
+    await set('Exemplaires Couverture dossier', '0'); await click('Imprimer', 0); await sees('entre 1 et 50');
+    const real = dialog.showSaveDialog;
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(outDir, 'absent', 'x.xlsx') });
+    await click('Exporter en Excel'); await sees('Fichier ou dossier introuvable.');
+    dialog.showSaveDialog = real;
+    const log = path.join(dataDir, 'erreurs.log');
+    assert.match(fs.readFileSync(log, 'utf8'), /export.dossierXlsx/);
+    fs.rmSync(log);
   });
 
   await step('aucune erreur dans le journal', async () => {

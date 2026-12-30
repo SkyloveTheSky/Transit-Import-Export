@@ -23,7 +23,8 @@
       "package.json"
     ],
     "win": {
-      "target": "portable"
+      "target": "portable",
+      "icon": "app/assets/icon.ico"
     },
     "portable": {
       "artifactName": "Transit-Import-Export.exe"

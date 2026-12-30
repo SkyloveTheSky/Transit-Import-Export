@@ -37,6 +37,8 @@ La base SQLite, les PDF archivés et les sauvegardes se trouvent dans `%APPDATA%
 - `app/main/templates.js` : modèles des documents PDF.
 - `app/main/excel.js` : exports Excel.
 - `app/shared/core.js` : règles métier et calculs.
+- `app/shared/validate.js` : règles de saisie.
+- `app/main/errors.js` : messages d'erreur.
 - `app/ui/` : interface HTML, CSS et JavaScript.
 - `tests/` : tests unitaires et test complet.
 
@@ -55,6 +57,13 @@ La base SQLite, les PDF archivés et les sauvegardes se trouvent dans `%APPDATA%
 3. Ajoutez autant de fournisseurs ou de clients, de factures, de BL/AWB et de conteneurs que nécessaire. Un partenaire déjà utilisé est proposé pendant la saisie et ses coordonnées se remplissent seules.
 4. Les champs marqués « Auto » sont calculés à partir des autres données si vous les laissez vides.
 5. Enregistrez avec le bouton Enregistrer ou Ctrl+S.
+
+## Contrôle de la saisie
+
+1. Pour enregistrer un dossier, la date d'ouverture et le nom d'au moins un fournisseur ou client sont obligatoires. Chaque article doit avoir une désignation, une quantité, une unité et une devise.
+2. Les quantités, poids et montants doivent être des nombres positifs. Le poids net ne peut pas dépasser le poids brut et les dates de transport doivent se suivre.
+3. En cas d'erreur, le champ concerné est encadré en rouge. Cliquez sur un message de la liste pour y accéder.
+4. L'aperçu d'un document est toujours disponible. Sa génération et son impression demandent les informations de l'entreprise et les données propres au document.
 
 ## Saisir les marchandises
 

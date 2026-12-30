@@ -4,11 +4,14 @@ const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const C = require('../shared/core');
+const V = require('../shared/validate');
 
 const now = () => new Date().toISOString();
-const fail = (msg) => { throw new Error(msg); };
+const { fail } = V;
+const like = (v) => '%' + String(v).replace(/[\\%_]/g, '\\$&') + '%';
+const LIKE = "LIKE ? ESCAPE '\\'";
+const MAGIC = { png: [0x89, 0x50, 0x4e, 0x47], jpeg: [0xff, 0xd8, 0xff], gif: [0x47, 0x49, 0x46], webp: [0x52, 0x49, 0x46, 0x46] };
 const DEFAULT_ADMIN = { identifiant: 'admin', password: 'Transit2026' };
-const KINDS = ['fournisseur', 'client', 'transitaire'];
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -21,9 +24,7 @@ function checkPassword(pw, stored) {
   const b = Buffer.from(hash, 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-function validPassword(pw) {
-  if (!pw || String(pw).length < 6) fail('Le mot de passe doit contenir au moins 6 caractères.');
-}
+function validPassword(pw) { const m = V.R.password(pw); if (m) fail(m); }
 
 class Store {
   constructor(dir) {
@@ -69,7 +70,7 @@ class Store {
   run(sql, ...p) { return this.db.prepare(sql).run(...p); }
   tx(fn) {
     this.db.exec('BEGIN');
-    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { try { this.db.exec('ROLLBACK'); } catch (x) { /* déjà annulée */ } throw e; }
   }
 
   /* ----- utilisateurs ----- */
@@ -86,11 +87,12 @@ class Store {
   user(id) { return this.publicUser(this.get('SELECT * FROM users WHERE id=?', id)); }
 
   saveUser(u) {
-    const identifiant = String(u.identifiant || '').trim();
-    if (!identifiant) fail("L'identifiant est obligatoire.");
-    if (!C.ROLES[u.role]) fail('Rôle invalide.');
+    V.check(V.user(u));
+    if (u.id) V.id(u.id);
+    u = { ...u, nom: String(u.nom || '').trim(), email: String(u.email || '').trim() };
+    const identifiant = String(u.identifiant).trim();
     const dup = this.get('SELECT id FROM users WHERE identifiant=?', identifiant);
-    if (dup && dup.id !== u.id) fail('Cet identifiant existe déjà.');
+    if (dup && dup.id !== u.id) V.check([{ key: 'identifiant', label: 'Identifiant', msg: 'Cet identifiant existe déjà.' }]);
     const actif = u.actif === false ? 0 : 1;
     if (u.id) {
       const old = this.get('SELECT * FROM users WHERE id=?', u.id) || fail('Utilisateur introuvable.');
@@ -115,16 +117,19 @@ class Store {
     return u;
   }
   login(identifiant, pw) {
-    const u = this.get('SELECT * FROM users WHERE identifiant=?', String(identifiant || '').trim());
-    if (!u || !checkPassword(pw || '', u.hash)) fail('Identifiant ou mot de passe incorrect.');
+    if (typeof identifiant !== 'string' || typeof pw !== 'string' || !identifiant.trim() || !pw) fail("Saisissez l'identifiant et le mot de passe.");
+    if (identifiant.length > 100 || pw.length > 128) fail('Identifiant ou mot de passe incorrect.');
+    const u = this.get('SELECT * FROM users WHERE identifiant=?', identifiant.trim());
+    if (!u || !checkPassword(pw, u.hash)) fail('Identifiant ou mot de passe incorrect.');
     if (!u.actif) fail('Ce compte est désactivé.');
     this.run('UPDATE users SET last_login=? WHERE id=?', now(), u.id);
     return this.user(u.id);
   }
   changePassword(id, oldPw, newPw) {
     const u = this.get('SELECT * FROM users WHERE id=?', id);
-    if (!checkPassword(oldPw || '', u.hash)) fail('Mot de passe actuel incorrect.');
+    if (typeof oldPw !== 'string' || !checkPassword(oldPw, u.hash)) fail('Mot de passe actuel incorrect.');
     validPassword(newPw);
+    if (oldPw === newPw) fail("Le nouveau mot de passe doit être différent de l'ancien.");
     this.run('UPDATE users SET hash=? WHERE id=?', hashPassword(newPw), id);
   }
 
@@ -134,14 +139,18 @@ class Store {
     return Object.assign({}, C.DEFAULT_SETTINGS, r ? JSON.parse(r.value) : {});
   }
   saveSettings(s) {
+    if (!V.isObj(s)) fail('Paramètres invalides.');
+    const full = V.cleanSettings(s);
+    V.check(V.settings(full));
     const clean = {};
-    for (const k of Object.keys(C.DEFAULT_SETTINGS)) clean[k] = s[k] === undefined ? C.DEFAULT_SETTINGS[k] : s[k];
+    for (const k of Object.keys(C.DEFAULT_SETTINGS)) clean[k] = full[k];
     for (const k of ['logo', 'signature']) {
-      if (clean[k] && !/^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(clean[k])) fail('Image non prise en charge (PNG, JPEG, GIF ou WebP).');
+      if (!clean[k]) continue;
+      const [, type, b64] = /^data:image\/(\w+);base64,(.*)$/.exec(clean[k]);
+      const buf = Buffer.from(b64.slice(0, 16), 'base64');
+      if (!MAGIC[type].every((b, i) => buf[i] === b)) fail("Le fichier choisi n'est pas une image valide.");
     }
-    if (!/^#[0-9a-fA-F]{6}$/.test(clean.couleur)) clean.couleur = C.DEFAULT_SETTINGS.couleur;
-    clean.sauvegardesMax = Math.max(1, Math.min(365, Math.round(C.num(clean.sauvegardesMax)) || 15));
-    for (const k of ['prefixeImport', 'prefixeExport', 'prefixeOT']) clean[k] = String(clean[k] || '').trim() || C.DEFAULT_SETTINGS[k];
+    clean.sauvegardesMax = C.num(clean.sauvegardesMax);
     this.run("INSERT INTO settings (key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(clean));
     return clean;
   }
@@ -152,12 +161,14 @@ class Store {
     return rows.map((r) => ({ ...JSON.parse(r.data), pid: r.id, kind: r.kind, nom: r.nom }));
   }
   savePartner(p) {
-    const nom = String(p.nom || '').trim();
-    if (!KINDS.includes(p.kind)) fail('Type de partenaire invalide.');
-    if (!nom) fail('Le nom est obligatoire.');
+    V.check(V.partner(p));
+    if (p.pid !== undefined && !this.get('SELECT id FROM partners WHERE id=?', V.id(p.pid))) fail('Partenaire introuvable.');
+    const nom = String(p.nom).trim();
     const dup = this.get('SELECT id FROM partners WHERE kind=? AND nom=?', p.kind, nom);
-    if (dup && dup.id !== p.pid) fail(`« ${nom} » existe déjà.`);
-    const { pid, kind, id, ...data } = p;
+    if (dup && dup.id !== p.pid) V.check([{ key: 'nom', label: 'Nom', msg: `« ${nom} » existe déjà.` }]);
+    const { pid, kind } = p;
+    const data = {};
+    for (const k of ['adresse', 'pays', 'nif', 'stat', 'telephone', 'fax', 'email']) if (p[k] !== undefined) data[k] = String(p[k] || '').trim();
     data.nom = nom;
     if (pid) { this.run('UPDATE partners SET nom=?, data=? WHERE id=?', nom, JSON.stringify(data), pid); return { ...data, pid, kind }; }
     const r = this.run('INSERT INTO partners (kind, nom, data) VALUES (?,?,?)', kind, nom, JSON.stringify(data));
@@ -193,6 +204,7 @@ class Store {
 
   /* ----- dossiers ----- */
   listDossiers(f = {}) {
+    f = V.filters(f);
     const where = [], p = [];
     if (f.archive !== 'all') { where.push('archive=?'); p.push(f.archive ? 1 : 0); }
     if (f.type) { where.push('type=?'); p.push(f.type); }
@@ -200,11 +212,11 @@ class Store {
     if (f.statut) { where.push('statut=?'); p.push(f.statut); }
     if (f.from) { where.push('ouvert_le>=?'); p.push(f.from); }
     if (f.to) { where.push('ouvert_le<=?'); p.push(f.to); }
-    if (f.partenaire) { where.push('partenaires LIKE ?'); p.push(`%${f.partenaire}%`); }
-    if (f.numero) { where.push('numero LIKE ?'); p.push(`%${f.numero}%`); }
+    if (f.partenaire) { where.push(`partenaires ${LIKE}`); p.push(like(f.partenaire)); }
+    if (f.numero) { where.push(`numero ${LIKE}`); p.push(like(f.numero)); }
     if (f.q) {
-      where.push("(numero||' '||partenaires||' '||pays||' '||refs||' '||factures||' '||marchandise||' '||traite_par) LIKE ?");
-      p.push(`%${f.q}%`);
+      where.push(`(numero||' '||partenaires||' '||pays||' '||refs||' '||factures||' '||marchandise||' '||traite_par) ${LIKE}`);
+      p.push(like(f.q));
     }
     return this.all(`SELECT id, numero, type, mode, statut, archive, ouvert_le, partenaires, pays, refs, factures, marchandise, traite_par, valeur, updated_at, updated_by
       FROM dossiers ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ouvert_le DESC, id DESC`, ...p);
@@ -217,16 +229,24 @@ class Store {
     });
   }
   saveDossier(input, user) {
-    const d = C.normalize(JSON.parse(JSON.stringify(input)));
-    if (!C.STATUTS[d.statut]) d.statut = 'en_cours';
-    if (!C.MODES[d.mode]) d.mode = 'maritime';
-    d.numero = String(d.numero || '').trim();
+    if (!V.isObj(input)) fail('Données du dossier invalides.');
+    if (!V.own(C.DOCS, input.type)) fail('Type de dossier invalide.');
+    if (input.id !== undefined) V.id(input.id);
+    const d = V.clean(C.normalize(input));
+    V.check(V.dossier(d));
     return this.tx(() => {
       const before = d.id ? this.getDossier(d.id) : null;
       if (before && before.archive) fail('Ce dossier est archivé. Désarchivez-le pour le modifier.');
+      if (before && before.type !== d.type) fail("Le type d'un dossier ne peut pas être modifié.");
+      if (d.otNumero) {
+        const self = d.id || 0;
+        const used = this.get("SELECT 1 x FROM settings WHERE key LIKE 'ot:%' AND key<>? AND value=? COLLATE NOCASE", `ot:${self}`, d.otNumero)
+          || this.get("SELECT 1 x FROM dossiers WHERE id<>? AND json_extract(data,'$.otNumero')=? COLLATE NOCASE", self, d.otNumero);
+        if (used) V.check([{ tab: 'transit', key: 'otNumero', label: 'N° ordre de transit', msg: 'Ce numéro est déjà utilisé par un autre dossier.' }]);
+      }
       if (!d.numero) d.numero = this.nextNumber(d.type);
       const dup = this.get('SELECT id FROM dossiers WHERE numero=?', d.numero);
-      if (dup && dup.id !== d.id) fail(`Le numéro de dossier ${d.numero} est déjà utilisé.`);
+      if (dup && dup.id !== d.id) V.check([{ tab: 'general', key: 'numero', label: 'Dossier N°', msg: `Le numéro ${d.numero} est déjà utilisé.` }]);
       d.archive = false;
       const { id, createdAt, updatedAt, createdBy, updatedBy, ...data } = d;
       const cols = [d.numero, d.type, d.mode, d.statut, d.ouvertLe || '', C.partnersText(d), d.pays || '', C.refsText(d),
@@ -251,10 +271,15 @@ class Store {
     });
   }
   setStatus(id, statut, user) {
-    if (!C.STATUTS[statut]) fail('Statut invalide.');
+    if (!V.own(C.STATUTS, statut)) fail('Statut invalide.');
     const d = this.getDossier(id);
-    d.statut = statut;
-    return this.saveDossier(d, user);
+    if (d.archive) fail('Ce dossier est archivé. Désarchivez-le pour le modifier.');
+    if (d.statut === statut) return d;
+    this.tx(() => {
+      this.run("UPDATE dossiers SET statut=?, data=json_set(data,'$.statut',?), updated_at=?, updated_by=? WHERE id=?", statut, statut, now(), user, d.id);
+      this.log(user, 'Modification', `${d.numero} — Statut : ${C.STATUTS[d.statut]} → ${C.STATUTS[statut]}`, d.id);
+    });
+    return this.getDossier(id);
   }
   setArchive(id, on, user) {
     const d = this.getDossier(id);
@@ -275,7 +300,7 @@ class Store {
     this.run('DELETE FROM dossiers WHERE id=?', d.id);
     this.run('UPDATE history SET dossier_id=NULL WHERE dossier_id=?', d.id);
     this.run('DELETE FROM settings WHERE key=?', `ot:${d.id}`);
-    for (const doc of docs) fs.rmSync(this.docPath(doc), { force: true });
+    for (const doc of docs) { try { fs.rmSync(this.docPath(doc), { force: true }); } catch (e) { /* fichier verrouillé */ } }
     this.log(user, 'Suppression', d.numero, null);
   }
   stats() {
@@ -291,9 +316,10 @@ class Store {
     this.run('INSERT INTO history (at, user, action, detail, dossier_id) VALUES (?,?,?,?,?)', now(), user || '', action, detail || '', dossierId);
   }
   history(f = {}) {
+    f = V.filters(f);
     const where = [], p = [];
     if (f.dossierId) { where.push('dossier_id=?'); p.push(Number(f.dossierId)); }
-    if (f.q) { where.push("(user||' '||action||' '||detail) LIKE ?"); p.push(`%${f.q}%`); }
+    if (f.q) { where.push(`(user||' '||action||' '||detail) ${LIKE}`); p.push(like(f.q)); }
     const local = (v, t) => { const x = new Date(`${v}T${t}`); return isNaN(x) ? v : x.toISOString(); };
     if (f.from) { where.push('at>=?'); p.push(local(f.from, '00:00:00')); }
     if (f.to) { where.push('at<=?'); p.push(local(f.to, '23:59:59.999')); }
@@ -313,7 +339,9 @@ class Store {
       if (d.otNumero) return d.otNumero;
       const prev = this.assignedOT(d.id);
       if (prev) return prev;
-      const numero = this.takeNumber(this.settings().prefixeOT || 'OT');
+      let numero;
+      do numero = this.takeNumber(this.settings().prefixeOT || 'OT');
+      while (this.get("SELECT 1 x FROM dossiers WHERE id<>? AND json_extract(data,'$.otNumero')=? COLLATE NOCASE", d.id, numero));
       this.run("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", `ot:${d.id}`, numero);
       return numero;
     }
@@ -324,9 +352,11 @@ class Store {
     const safe = d.numero.replace(/[^\w.-]+/g, '_');
     const file = `${safe}_${key}_${Date.now()}_${C.uid()}.pdf`;
     fs.writeFileSync(path.join(this.docDir, file), buffer);
-    const r = this.run('INSERT INTO documents (dossier_id, doc_key, label, numero, file, at, user) VALUES (?,?,?,?,?,?,?)', d.id, key, label, numero, file, now(), user);
-    this.log(user, 'Génération PDF', `${d.numero} — ${label} (${numero})`, d.id);
-    return this.getDocument(Number(r.lastInsertRowid));
+    try {
+      const r = this.run('INSERT INTO documents (dossier_id, doc_key, label, numero, file, at, user) VALUES (?,?,?,?,?,?,?)', d.id, key, label, numero, file, now(), user);
+      this.log(user, 'Génération PDF', `${d.numero} — ${label} (${numero})`, d.id);
+      return this.getDocument(Number(r.lastInsertRowid));
+    } catch (e) { fs.rmSync(path.join(this.docDir, file), { force: true }); throw e; }
   }
   listDocuments(id) { return this.all('SELECT * FROM documents WHERE dossier_id=? ORDER BY id DESC', Number(id)); }
   getDocument(id) { return this.get('SELECT * FROM documents WHERE id=?', Number(id)) || fail('Document introuvable.'); }
@@ -355,17 +385,25 @@ class Store {
     let test;
     try {
       test = new DatabaseSync(file, { readOnly: true });
-      test.prepare('SELECT COUNT(*) FROM dossiers').get();
-      if (!test.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get().n) throw new Error('vide');
+      if (test.prepare('PRAGMA quick_check').get().quick_check !== 'ok') throw new Error('corrompu');
+      for (const t of ['settings', 'partners', 'history', 'documents', 'counters']) test.prepare(`SELECT COUNT(*) FROM ${t}`).get();
+      for (const r of test.prepare('SELECT data FROM dossiers').all()) JSON.parse(r.data);
+      if (!test.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND actif=1").get().n) throw new Error('vide');
     } catch (e) { fail("Ce fichier n'est pas une sauvegarde valide."); } finally { if (test) test.close(); }
     const tmp = this.file + '.restore';
     fs.copyFileSync(file, tmp);
     fs.chmodSync(tmp, 0o666);
-    this.backup();
+    const safety = this.backup();
     this.close();
-    fs.copyFileSync(tmp, this.file);
-    fs.rmSync(tmp, { force: true });
-    this.open();
+    try {
+      fs.copyFileSync(tmp, this.file);
+      this.open();
+    } catch (e) {
+      this.close();
+      fs.copyFileSync(safety, this.file);
+      this.open();
+      throw e;
+    } finally { fs.rmSync(tmp, { force: true }); }
   }
 }
 

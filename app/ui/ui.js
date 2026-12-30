@@ -1,13 +1,16 @@
 'use strict';
 /* Outils d'interface. */
 const C = window.Core;
+const V = window.Validate;
+const BOUND = new WeakMap();
 const S = { user: null, settings: {}, partners: [], leave: null };
 
 async function api(method, ...args) {
-  const r = await window.bridge.call(method, args);
+  let r;
+  try { r = await window.bridge.call(method, args); } catch (e) { window.bridge.log(String(e)); throw new Error('Le logiciel ne répond pas. Redémarrez-le.'); }
   if (!r.ok) {
     if (/^Session expirée/.test(r.error) && S.user) { S.user = null; S.leave = null; showLogin(); }
-    throw new Error(r.error);
+    const err = new Error(r.error); err.errors = r.errors; throw err;
   }
   return r.data;
 }
@@ -54,7 +57,10 @@ function btn(label, fn, o = {}) {
     ev.stopPropagation();
     if (b.dataset.busy) return;
     b.dataset.busy = '1';
-    try { await fn(ev); } catch (err) { toast(err.message, 'error'); } finally { delete b.dataset.busy; }
+    try { await fn(ev); } catch (err) {
+      if (err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError) { window.bridge.log(String(err.stack)); toast('Une erreur inattendue est survenue.', 'error'); }
+      else toast(err.message, 'error');
+    } finally { delete b.dataset.busy; }
   });
   return b;
 }
@@ -62,6 +68,7 @@ function btn(label, fn, o = {}) {
 function toast(msg, kind = 'ok', action) {
   const t = h('div', { class: `toast ${kind}` }, h('span', {}, msg), action ? btn(action.label, action.fn, { kind: 'link' }) : null);
   const host = document.getElementById('toasts');
+  while (host.children.length > 3) host.firstChild.remove();
   host.append(t);
   // Repasse au-dessus des fenêtres modales ouvertes.
   if (host.showPopover) { host.popover = 'manual'; if (host.matches(':popover-open')) host.hidePopover(); host.showPopover(); }
@@ -109,14 +116,47 @@ function input(obj, key, o = {}) {
   } else {
     el = type === 'textarea' ? h('textarea', { rows: o.rows || 3 }) : h('input', { type: type === 'num' ? 'text' : type, inputmode: type === 'num' ? 'decimal' : null, list: o.list || null, autocomplete: 'off' });
     if (type === 'num') el.classList.add('num');
+    else if (type === 'date') { el.min = '1990-01-01'; el.max = '2100-12-31'; }
+    else el.maxLength = type === 'textarea' ? 3000 : type === 'password' ? 128 : 200;
     el.value = obj[key] ?? '';
     if (o.placeholder) el.placeholder = o.placeholder;
-    el.addEventListener('input', () => { obj[key] = el.value; fire(); });
+    el.addEventListener('input', () => { clearError(el); obj[key] = el.value; fire(); });
+    const live = type === 'num' ? V.R.num : { email: V.R.email, telephone: V.R.phone, fax: V.R.phone, nomenclature: V.R.hs, devise: V.R.cur }[key];
+    if (live) el.addEventListener('blur', () => { const m = C.filled(el.value) && live(el.value); if (m) markError(el, m); });
   }
+  if (type === 'select') el.addEventListener('change', () => clearError(el));
   el.dataset.k = key;
+  BOUND.set(el, obj);
   if (o.label) el.setAttribute('aria-label', o.label);
   if (o.disabled) el.disabled = true;
   return el;
+}
+function clearError(el) {
+  el.classList.remove('invalid'); el.removeAttribute('aria-invalid'); el.removeAttribute('title');
+  const n = el.nextElementSibling; if (n && n.classList.contains('err')) n.remove();
+}
+function markError(el, msg) {
+  clearError(el);
+  el.classList.add('invalid'); el.setAttribute('aria-invalid', 'true'); el.title = msg;
+  if (el.closest('.field')) el.after(h('small', { class: 'err' }, msg));
+}
+// Affiche les erreurs sur les champs visibles. resolve(err) renvoie l'objet lié.
+function showErrors(rootEl, errors, resolve, noFocus) {
+  const els = [...rootEl.querySelectorAll('[data-k]')];
+  els.forEach(clearError);
+  let first = null;
+  for (const er of errors) {
+    const obj = resolve(er);
+    const el = els.find((x) => x.dataset.k === er.key && BOUND.get(x) === obj);
+    if (el) { markError(el, er.msg); first = first || el; }
+  }
+  if (first && !noFocus) first.focus();
+}
+// Valide avant l'appel, puis reporte aussi les erreurs renvoyées par le serveur.
+async function submit(rootEl, obj, errors, fn) {
+  showErrors(rootEl, errors, () => obj);
+  V.check(errors);
+  try { return await fn(); } catch (e) { if (e.errors) showErrors(rootEl, e.errors, () => obj); throw e; }
 }
 function field(label, obj, key, o = {}) {
   return h('label', { class: `field ${o.span ? 'span' + o.span : ''}` }, h('span', {}, label), input(obj, key, o), o.hint ? h('small', {}, o.hint) : null);
@@ -148,5 +188,9 @@ async function loadPartners() {
   for (const k of ['fournisseur', 'client', 'transitaire']) datalist(`dl-${k}`, S.partners.filter((p) => p.kind === k).map((p) => p.nom));
 }
 
-window.addEventListener('error', (ev) => window.bridge.log(`${ev.message} @ ${ev.filename}:${ev.lineno}`));
-window.addEventListener('unhandledrejection', (ev) => { window.bridge.log(String(ev.reason && (ev.reason.stack || ev.reason))); toast(String(ev.reason && ev.reason.message || ev.reason), 'error'); });
+window.addEventListener('error', (ev) => { window.bridge.log(`${ev.message} @ ${ev.filename}:${ev.lineno}`); toast("Une erreur d'affichage est survenue.", 'error'); });
+window.addEventListener('unhandledrejection', (ev) => {
+  const r = ev.reason;
+  window.bridge.log(String(r && (r.stack || r)));
+  toast(r instanceof Error && r.name === 'Error' ? r.message : 'Une erreur inattendue est survenue.', 'error');
+});

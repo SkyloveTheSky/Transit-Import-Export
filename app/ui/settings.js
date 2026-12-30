@@ -2,6 +2,8 @@
 /* Paramétrage : entreprise, partenaires, utilisateurs, sauvegardes. */
 
 function readImage(file) {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) return Promise.reject(new Error('Format non pris en charge. Choisissez une image PNG, JPEG, GIF ou WebP.'));
+  if (file.size > 10 * 1024 * 1024) return Promise.reject(new Error('Image trop volumineuse (10 Mo maximum).'));
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file);
     const im = new Image();
@@ -37,11 +39,11 @@ function companyPanel() {
   let dirty = false;
   const touch = () => { dirty = true; };
   const F = (l, k, o = {}) => field(l, s, k, { ...o, onChange: touch });
-  const save = async () => { S.settings = await api('settings.save', s); dirty = false; toast('Paramètres enregistrés.'); };
+  const save = async () => { S.settings = await submit(panel, s, V.settings(V.cleanSettings(s)), () => api('settings.save', s)); Object.assign(s, S.settings); panel.querySelectorAll('[data-k]').forEach((el) => { el.value = s[el.dataset.k]; }); dirty = false; toast('Paramètres enregistrés.'); };
   S.leave = async () => !dirty || confirmBox('Les paramètres modifiés ne sont pas enregistrés. Quitter ?', 'Quitter', 'danger');
   S.isDirty = () => dirty;
   S.save = () => save().catch((e) => toast(e.message, 'error'));
-  return h('div', {},
+  const panel = h('div', {},
     card("Entreprise (donneur d'ordre)", grid(
       F('Raison sociale', 'nom', { span: 2 }), F('Téléphone', 'telephone'), F('Fax', 'fax'),
       F('Adresse', 'adresse', { span: 2 }), F('Commune', 'commune'), F('Région', 'region'),
@@ -59,6 +61,7 @@ function companyPanel() {
       F('Sauvegardes conservées', 'sauvegardesMax', { type: 'num' })),
       check('Sauvegarde automatique', s.sauvegardeAuto, (on) => { s.sauvegardeAuto = on; touch(); })),
     h('div', { class: 'actions end sticky' }, btn('Enregistrer les paramètres', save, { icon: 'save', kind: 'primary' })));
+  return panel;
 }
 
 function partnersPanel() {
@@ -66,12 +69,13 @@ function partnersPanel() {
   const box = h('div', {});
   const edit = (p) => {
     const o = { ...(kind === 'transitaire' ? C.newForwarder() : C.newPartner()), kind, ...p };
-    modal(p ? `Modifier ${p.nom}` : `Nouveau ${kind}`, grid(
+    const form = grid(
       field('Nom', o, 'nom', { span: 4 }), field('Adresse', o, 'adresse', { span: 4 }),
       kind === 'transitaire' ? field('Fax', o, 'fax', { span: 2 }) : field('Pays', o, 'pays', { span: 2, list: 'dl-pays' }),
-      field('Téléphone', o, 'telephone', { span: 2 }), field('NIF', o, 'nif', { span: 2 }), field('STAT', o, 'stat', { span: 2 }), field('E-mail', o, 'email', { span: 4 })), [
+      field('Téléphone', o, 'telephone', { span: 2 }), field('NIF', o, 'nif', { span: 2 }), field('STAT', o, 'stat', { span: 2 }), field('E-mail', o, 'email', { span: 4 }));
+    modal(p ? `Modifier ${p.nom}` : `Nouveau ${kind}`, form, [
       { label: 'Annuler', fn: () => {} },
-      { label: 'Enregistrer', kind: 'primary', fn: async () => { await api('partners.save', o); await loadPartners(); draw(); toast('Partenaire enregistré.'); } },
+      { label: 'Enregistrer', kind: 'primary', fn: async () => { await submit(form, o, V.partner(o), () => api('partners.save', o)); await loadPartners(); draw(); toast('Partenaire enregistré.'); } },
     ]);
   };
   const draw = () => {
@@ -93,13 +97,14 @@ function usersPanel() {
   const box = h('div', {});
   const edit = (u) => {
     const o = { identifiant: '', nom: '', email: '', role: 'user', actif: true, ...u, password: '' };
-    modal(u ? `Modifier ${u.identifiant}` : 'Nouvel utilisateur', grid(
+    const form = grid(
       field('Identifiant', o, 'identifiant', { span: 2 }), field('Nom complet', o, 'nom', { span: 2 }),
       field('E-mail', o, 'email', { span: 2 }), field('Rôle', o, 'role', { span: 2, type: 'select', options: Object.entries(C.ROLES) }),
       field(u ? 'Nouveau mot de passe' : 'Mot de passe', o, 'password', { span: 4, type: 'password', hint: u ? 'Laissez vide pour conserver le mot de passe actuel.' : '6 caractères minimum.' }),
-      check('Compte actif', o.actif, (on) => { o.actif = on; })), [
+      check('Compte actif', o.actif, (on) => { o.actif = on; }));
+    modal(u ? `Modifier ${u.identifiant}` : 'Nouvel utilisateur', form, [
       { label: 'Annuler', fn: () => {} },
-      { label: 'Enregistrer', kind: 'primary', fn: async () => { const r = await api('users.save', o); if (r.id === S.user.id) { S.user = { ...r, defaultPassword: S.user.defaultPassword && !o.password }; sideEl.querySelector('.me b').textContent = r.nom || r.identifiant; } await draw(); toast('Utilisateur enregistré.'); } },
+      { label: 'Enregistrer', kind: 'primary', fn: async () => { const r = await submit(form, o, V.user(o), () => api('users.save', o)); if (r.id === S.user.id) { S.user = { ...r, defaultPassword: S.user.defaultPassword && !o.password }; sideEl.querySelector('.me b').textContent = r.nom || r.identifiant; } await draw(); toast('Utilisateur enregistré.'); } },
     ]);
   };
   const draw = async () => {
@@ -110,7 +115,7 @@ function usersPanel() {
           h('td', { class: 'row-actions' }, btn('', () => edit(u), { icon: 'edit', kind: 'ghost', title: 'Modifier' }),
             u.id !== S.user.id ? btn('', async () => { if (await confirmBox(`Supprimer le compte ${u.identifiant} ?`, 'Supprimer', 'danger')) { await api('users.delete', u.id); await draw(); } }, { icon: 'trash', kind: 'ghost danger-text', title: 'Supprimer' }) : null)))))));
   };
-  draw();
+  draw().catch((e) => box.replaceChildren(empty(e.message)));
   return box;
 }
 
@@ -129,7 +134,7 @@ function backupPanel() {
       items.length ? h('table', { class: 'table gap-top' }, h('thead', {}, h('tr', {}, ['Date', 'Fichier', 'Taille', ''].map((t) => h('th', {}, t)))),
         h('tbody', {}, items.map((b) => h('tr', {}, h('td', {}, dtm(b.at)), h('td', {}, b.name), h('td', {}, `${Math.ceil(b.size / 1024)} Ko`), h('td', { class: 'row-actions' }, btn('Restaurer', () => restore(b.name))))))) : empty('Aucune sauvegarde.')));
   };
-  draw();
+  draw().catch((e) => box.replaceChildren(empty(e.message)));
   return box;
 }
 

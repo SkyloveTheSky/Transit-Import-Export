@@ -17,7 +17,7 @@ function dossierTable(rows, o = {}) {
     h('thead', {}, h('tr', {}, cols.map((t) => h('th', {}, t)))),
     h('tbody', {}, rows.map((r) => {
       const live = can('write') && !r.archive;
-      const st = live && o.quick ? input(r, 'statut', { type: 'select', options: Object.entries(C.STATUTS), label: `Statut ${r.numero}`, onChange: async (v) => { await api('dossiers.status', r.id, v); toast(`${r.numero} : ${C.STATUTS[v]}`); reload(); } }) : badge(r.statut);
+      const st = live && o.quick ? input(r, 'statut', { type: 'select', options: Object.entries(C.STATUTS), label: `Statut ${r.numero}`, onChange: async (v) => { try { await api('dossiers.status', r.id, v); toast(`${r.numero} : ${C.STATUTS[v]}`); } catch (e) { toast(e.message, 'error'); } reload(); } }) : badge(r.statut);
       return h('tr', { class: 'click', onclick: () => go('dossier', { id: r.id }) },
         h('td', { class: 'nowrap' }, h('b', {}, r.numero), r.archive && o.showArchived ? h('span', { class: 'badge' }, 'Archivé') : null),
         h('td', {}, typeTag(r.type, r.mode)), h('td', { class: 'nowrap' }, C.fdate(r.ouvert_le)),
@@ -63,8 +63,12 @@ function listView(main, cfg, preset = {}) {
   const out = h('div', {});
   const count = h('span', { class: 'muted' });
   const filters = () => ({ ...f, archive: f.archive === '1' ? true : f.archive === '0' ? false : f.archive });
+  let seq = 0;
   const load = async () => {
-    const rows = await api('dossiers.list', filters());
+    const n = ++seq;
+    let rows;
+    try { rows = await api('dossiers.list', filters()); } catch (e) { if (n === seq) { count.textContent = ''; out.replaceChildren(empty(e.message)); } return; }
+    if (n !== seq) return;
     count.textContent = `${rows.length} dossier(s)`;
     out.replaceChildren(dossierTable(rows, { reload: load, quick: true, who: cfg.who, empty: cfg.empty, showArchived: f.archive === 'all', action: cfg.create && can('write') ? btn('Créer un dossier', () => newDossier(cfg.create), { icon: 'plus', kind: 'primary' }) : null }));
   };
@@ -103,7 +107,7 @@ function searchView(main, params) {
     else {
       const f = { q: '', from: '', to: '' };
       const out = h('div', {});
-      const load = async () => out.replaceChildren(historyTable(await api('history.list', f), true));
+      const load = async () => { try { out.replaceChildren(historyTable(await api('history.list', f), true)); } catch (e) { out.replaceChildren(empty(e.message)); } };
       panel = card(null, h('div', { class: 'filters' },
         input(f, 'q', { placeholder: 'Utilisateur, action, dossier…', label: "Rechercher dans l'historique", onChange: debounce(load) }),
         input(f, 'from', { type: 'date', label: 'Du', onChange: load }), input(f, 'to', { type: 'date', label: 'Au', onChange: load })), out);

@@ -6,45 +6,60 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const dataDir = process.env.TRANSIT_DATA_DIR || path.join(app.getPath('appData'), 'Transit Import Export', 'donnees');
-fs.mkdirSync(dataDir, { recursive: true });
+try { fs.mkdirSync(dataDir, { recursive: true }); } catch (e) { dialog.showErrorBox('Démarrage impossible', `Impossible de créer le dossier de données :\n${dataDir}`); app.exit(1); }
 if (process.env.TRANSIT_DATA_DIR) app.setPath('userData', path.join(dataDir, 'profil'));
 const logFile = path.join(dataDir, 'erreurs.log');
 function logError(where, err) {
-  try { fs.appendFileSync(logFile, `${new Date().toISOString()} [${where}] ${(err && err.stack) || err}\n`); } catch (e) { /* ignoré */ }
+  try {
+    if (fs.existsSync(logFile) && fs.statSync(logFile).size > 2e6) fs.renameSync(logFile, logFile + '.old');
+    fs.appendFileSync(logFile, `${new Date().toISOString()} [${where}] ${(err && err.stack) || err}\n`); } catch (e) { /* ignoré */ }
 }
-process.on('uncaughtException', (err) => { logError('main', err); dialog.showErrorBox('Erreur inattendue', String(err && err.message)); });
+const { describe } = require('./errors');
+process.on('uncaughtException', (err) => {
+  logError('main', err);
+  dialog.showErrorBox('Erreur inattendue', `Le logiciel doit se fermer. Les données enregistrées sont conservées.\n\nDétail : ${logFile}`);
+  app.exit(1);
+});
+process.on('unhandledRejection', (err) => logError('main', err));
 
 let win, store;
 const saved = new Set();
 
 async function withPage(html, fn) {
   const tmp = path.join(os.tmpdir(), `transit_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2)}.html`);
-  fs.writeFileSync(tmp, html);
-  const w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  let w;
   try {
+    fs.writeFileSync(tmp, html);
+    w = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
     await w.loadURL(pathToFileURL(tmp).href);
     return await fn(w.webContents);
   } finally {
-    w.destroy();
-    fs.rmSync(tmp, { force: true });
+    if (w && !w.isDestroyed()) w.destroy();
+    try { fs.rmSync(tmp, { force: true }); } catch (e) { logError('nettoyage', e); }
   }
 }
 
 const io = {
   toPdf: (html, landscape) => withPage(html, (wc) => wc.printToPDF({ pageSize: 'A4', landscape, printBackground: true, preferCSSPageSize: true })),
-  print: (html, landscape, copies) => withPage(html, (wc) => new Promise((res) => wc.print({ landscape, copies, printBackground: true }, (ok) => res(ok)))),
+  print: (html, landscape, copies) => withPage(html, (wc) => new Promise((res, rej) => wc.print({ landscape, copies, printBackground: true }, (ok, why) => {
+    if (ok || !why || /cancel/i.test(why)) return res(ok);
+    logError('impression', why);
+    const e = new Error("L'impression a échoué. Vérifiez l'imprimante puis réessayez."); e.user = true; rej(e);
+  }))),
   saveFile: async (name, buffer, ext) => {
     const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (r.canceled || !r.filePath) return null;
-    fs.writeFileSync(r.filePath, buffer);
-    saved.add(r.filePath);
-    return r.filePath;
+    let file = r.filePath;
+    if (path.extname(file).toLowerCase() !== '.' + ext) file += '.' + ext;
+    fs.writeFileSync(file, buffer);
+    saved.add(file);
+    return file;
   },
   openFile: async (ext) => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Sauvegarde', extensions: [ext] }] });
     return r.canceled ? null : r.filePaths[0];
   },
-  openPath: (p) => shell.openPath(p),
+  openPath: async (p) => { const why = await shell.openPath(p); if (why) { logError('ouverture', why); const e = new Error("Impossible d'ouvrir le dossier."); e.user = true; throw e; } },
   showInFolder: (p) => { if (saved.has(p)) shell.showItemInFolder(p); },
 };
 
@@ -52,6 +67,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, minWidth: 1100, minHeight: 680, show: false, backgroundColor: '#f3f5f9',
     title: 'Transit — Import / Export',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, plugins: true },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
@@ -61,8 +77,14 @@ function createWindow() {
     const choice = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Quitter sans enregistrer', 'Annuler'], defaultId: 1, cancelId: 1, message: 'Des modifications ne sont pas enregistrées. Quitter quand même ?' });
     if (choice === 0) ev.preventDefault();
   });
-  win.webContents.on('render-process-gone', (_, det) => logError('renderer', det.reason));
-  win.loadFile(path.join(__dirname, '..', 'ui', 'index.html'));
+  win.webContents.on('render-process-gone', (_, det) => {
+    logError('renderer', det.reason);
+    if (det.reason !== 'clean-exit' && !win.isDestroyed()) {
+      dialog.showMessageBoxSync(win, { type: 'error', message: "L'affichage s'est arrêté de façon inattendue. Il va être rechargé." });
+      win.webContents.reload();
+    }
+  });
+  win.loadFile(path.join(__dirname, '..', 'ui', 'index.html')).catch((err) => { logError('chargement', err); dialog.showErrorBox('Démarrage impossible', "L'interface n'a pas pu être chargée."); app.quit(); });
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -79,8 +101,9 @@ else {
     setInterval(auto, 4 * 3600 * 1000).unref();
     ipcMain.handle('api', async (_, method, args) => {
       try { return { ok: true, data: await call(method, args) }; } catch (err) {
-        if (err.code || err instanceof TypeError || err instanceof ReferenceError) logError(method, err);
-        return { ok: false, error: err.message };
+        const r = describe(err);
+        if (r.log) logError(method, err);
+        return { ok: false, error: r.error, errors: r.errors };
       }
     });
     ipcMain.on('log', (_, msg) => logError('ui', String(msg).slice(0, 4000)));
@@ -90,11 +113,11 @@ else {
       { label: 'Affichage', submenu: [{ role: 'zoomIn', label: 'Zoom avant' }, { role: 'zoomOut', label: 'Zoom arrière' }, { role: 'resetZoom', label: 'Taille réelle' }, { role: 'togglefullscreen', label: 'Plein écran' }] },
     ]));
     createWindow();
-  }).catch((err) => { logError('démarrage', err); dialog.showErrorBox('Démarrage impossible', String(err.message)); app.quit(); });
+  }).catch((err) => { logError('démarrage', err); dialog.showErrorBox('Démarrage impossible', `${describe(err).error}\n\nDétail : ${logFile}`); app.quit(); });
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
     if (!store) return;
     try { store.autoBackup(); } catch (e) { logError('sauvegarde', e); }
-    store.close();
+    try { store.close(); } catch (e) { logError('fermeture', e); }
   });
 }
