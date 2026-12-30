@@ -1,0 +1,39 @@
+{
+  "name": "transit-import-export",
+  "productName": "Transit Import Export",
+  "version": "2.0.0",
+  "description": "Logiciel de gestion des dossiers de transit Import / Export",
+  "main": "app/main/main.js",
+  "private": true,
+  "author": "Transit",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/core.test.js",
+    "test:e2e": "electron tests/e2e.js",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "mg.transit.importexport",
+    "productName": "Transit Import Export",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "app/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "Transit-Import-Export.exe"
+    }
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

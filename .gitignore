@@ -1,26 +1,11 @@
-# Python
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-# Env virtuel
-env/
-
-# PDF générés
-src/pdfs/
-Templates_data/
-
-# Config locaux
-src/database/Novation.db
-src/database/db_config.txt
-
-# IDE
-.vscode/
-.idea/
-
-# Construction de IE.exe
-build/
+# Dépendances et construction
+node_modules/
 dist/
 release/
 
+# Données locales
+.env
+*.db
+*.log
+.vscode/
+.idea/
